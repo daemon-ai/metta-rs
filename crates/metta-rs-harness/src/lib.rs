@@ -13,6 +13,7 @@ pub mod oracle;
 pub mod outcome;
 pub mod report;
 pub mod runner;
+pub mod spacebench;
 pub mod workload;
 
 pub use backend::Backend;

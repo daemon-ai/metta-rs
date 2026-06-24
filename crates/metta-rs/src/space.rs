@@ -52,7 +52,9 @@ impl MorkSpace {
     }
 
     fn single_query(&self, query: &Atom) -> BindingsSet {
-        let entries = match self.store.borrow().atoms_in(self.namespace) {
+        // Native indexed query: descend the trie to the query's ground prefix
+        // and confirm only the candidate subtree with Hyperon's matcher.
+        let entries = match self.store.borrow().query_candidates(self.namespace, query) {
             Ok(entries) => entries,
             Err(err) => {
                 log::warn!("MorkSpace::single_query: enumeration failed: {err}");
