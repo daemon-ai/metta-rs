@@ -79,6 +79,13 @@ fn compiled_reduction_exercised() {
     let mut total_steps = 0u64;
     let mut total_deopts = 0u64;
 
+    // Phase 10.2c: structural recursion that descends under a constructor must
+    // reduce *in MORK* via the relational scheme (no deopt). These heads are not
+    // defined by the stdlib, so the harness compiles them rather than deopting.
+    let descent_ids = ["sym.recursion", "sym.length", "sym.append"];
+    // Phase 10.3a: multiplicity cases must reduce in-MORK and keep both copies.
+    let multiplicity_ids = ["sym.diamond", "sym.dup"];
+
     for scenario in corpus::builtin() {
         let rm = run(Backend::ReferenceMork, &scenario);
         let tmc = run(Backend::TieredCompiled, &scenario);
@@ -87,6 +94,38 @@ fn compiled_reduction_exercised() {
         if !divergences.is_empty() {
             failures.push(format!("{} [TM-C vs RM]: {:?}", scenario.id(), divergences));
         }
+
+        if descent_ids.contains(&scenario.id())
+            && (tmc.metrics.reducer_steps == 0 || tmc.metrics.deopts != 0)
+        {
+            failures.push(format!(
+                "{} [descent]: expected in-MORK reduction (steps>0, deopt=0), got {}/{}",
+                scenario.id(),
+                tmc.metrics.deopts,
+                tmc.metrics.reducer_steps
+            ));
+        }
+
+        if multiplicity_ids.contains(&scenario.id()) {
+            if tmc.metrics.deopts != 0 || tmc.metrics.reducer_steps == 0 {
+                failures.push(format!(
+                    "{} [multiplicity]: expected in-MORK reduction (steps>0, deopt=0), got {}/{}",
+                    scenario.id(),
+                    tmc.metrics.deopts,
+                    tmc.metrics.reducer_steps
+                ));
+            }
+            // The point of provenance: the duplicate copy must survive (== RM,
+            // which is [A, A]); a set-based store would collapse to one.
+            if tmc.outcome.result_count() != 2 {
+                failures.push(format!(
+                    "{} [multiplicity]: expected 2 results (multiplicity kept), got {}",
+                    scenario.id(),
+                    tmc.outcome.result_count()
+                ));
+            }
+        }
+
         total_steps += tmc.metrics.reducer_steps;
         total_deopts += tmc.metrics.deopts;
     }

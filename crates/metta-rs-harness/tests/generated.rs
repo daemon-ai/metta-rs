@@ -1,0 +1,97 @@
+//! Phase 10.3a: generated differential suite for provenance-tagged multiplicity.
+//!
+//! Random *terminating* top-level programs must reduce in MORK (`TM-C`) to
+//! exactly the same result multiset -- with multiplicity -- as the reference
+//! interpreter over a `GroundingSpace` (`RG`, the oracle). Branching and
+//! duplicate rules deliberately create nondeterminism and repeated results, so
+//! this is the gate that the provenance tagging preserves multiplicity (a
+//! set-based store would silently collapse duplicates). Only built with the
+//! `reducer` feature (`TM-C` needs the compiled path).
+#![cfg(feature = "reducer")]
+
+use metta_rs_harness::{compare, run, Backend, SourceScenario};
+
+/// Tiny deterministic LCG, so the suite is reproducible without a dependency.
+struct Lcg(u64);
+
+impl Lcg {
+    fn new(seed: u64) -> Self {
+        Self(seed ^ 0x9E37_79B9_7F4A_7C15)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        self.0
+    }
+
+    /// A value in `0..n` (`n > 0`).
+    fn below(&mut self, n: usize) -> usize {
+        (self.next_u64() % n as u64) as usize
+    }
+}
+
+/// Generate a terminating top-level program as MeTTa source.
+///
+/// Heads `f0..f{k-1}`; each rule RHS is a value (`A`/`B`/`C`) or a call to a
+/// strictly-higher head `fj` (`j > i`). Calling only higher heads keeps the
+/// rule graph acyclic, so every program terminates. Multiple/duplicate rules
+/// per head create nondeterminism and multiplicity. The query is always `(f0)`.
+fn generate(rng: &mut Lcg) -> String {
+    let values = ["A", "B", "C"];
+    let k = 2 + rng.below(3); // 2..=4 heads
+    let mut lines = Vec::new();
+    for i in 0..k {
+        let n_rules = 1 + rng.below(2); // 1..=2 rules per head
+        for _ in 0..n_rules {
+            // Only a non-last head can call a strictly-higher head.
+            let produce_call = i + 1 < k && rng.below(2) == 0;
+            let rhs = if produce_call {
+                let j = i + 1 + rng.below(k - i - 1);
+                format!("(f{j})")
+            } else {
+                values[rng.below(values.len())].to_string()
+            };
+            lines.push(format!("(= (f{i}) {rhs})"));
+        }
+    }
+    lines.push("!(f0)".to_string());
+    lines.join("\n")
+}
+
+#[test]
+fn generated_top_level_programs_match_rg() {
+    let mut failures = Vec::new();
+    let mut any_in_mork = false;
+
+    for seed in 0..200u64 {
+        let mut rng = Lcg::new(seed);
+        let source = generate(&mut rng);
+        let scenario = SourceScenario::new(format!("gen.{seed}"), source.clone());
+
+        let rg = run(Backend::ReferenceGrounding, &scenario);
+        let tmc = run(Backend::TieredCompiled, &scenario);
+
+        // These pure top-level programs should compile and run in MORK.
+        if tmc.metrics.deopts == 0 && tmc.metrics.reducer_steps > 0 {
+            any_in_mork = true;
+        }
+
+        let divergences = compare(&rg, &tmc);
+        if !divergences.is_empty() {
+            failures.push(format!(
+                "gen.{seed} (RG={:?} vs TM-C={:?}):\n{source}\n  {divergences:?}",
+                rg.outcome.results, tmc.outcome.results
+            ));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "TM-C vs RG divergences on generated programs:\n{}",
+        failures.join("\n\n")
+    );
+    assert!(any_in_mork, "expected at least some generated programs to reduce in-MORK");
+}

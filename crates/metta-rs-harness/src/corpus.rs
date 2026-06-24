@@ -50,6 +50,17 @@ pub fn builtin() -> Vec<SourceScenario> {
             "sym.nondeterminism",
             "(= (choose) A)\n(= (choose) B)\n!(choose)",
         ),
+        // Multiplicity (Phase 10.3a): two distinct derivations both reach A, so
+        // the result multiset is [A, A]. A set-based store would collapse to [A];
+        // provenance-tagged eval facts keep both.
+        SourceScenario::new(
+            "sym.diamond",
+            "(= (f) (g))\n(= (f) (h))\n(= (g) A)\n(= (h) A)\n!(f)",
+        ),
+        SourceScenario::new(
+            "sym.dup",
+            "(= (twice) A)\n(= (twice) A)\n!(twice)",
+        ),
         SourceScenario::new(
             "sym.chain",
             "(= (f $x) (g $x))\n(= (g $x) $x)\n!(f A)",
@@ -65,6 +76,20 @@ pub fn builtin() -> Vec<SourceScenario> {
         SourceScenario::new(
             "sym.recursion",
             "(= (count Z) Z)\n(= (count (S $n)) (S (count $n)))\n!(count (S (S Z)))",
+        ),
+        // Structural recursion that descends under a constructor (Phase 10.2c
+        // relational reduction): the recursive call sits under `S`/`Cons`.
+        SourceScenario::new(
+            "sym.length",
+            "(= (length Nil) Z)\n\
+             (= (length (Cons $x $xs)) (S (length $xs)))\n\
+             !(length (Cons a (Cons b Nil)))",
+        ),
+        SourceScenario::new(
+            "sym.append",
+            "(= (append Nil $ys) $ys)\n\
+             (= (append (Cons $x $xs) $ys) (Cons $x (append $xs $ys)))\n\
+             !(append (Cons a Nil) (Cons b Nil))",
         ),
         // Grounded primitives: exercises the grounded registry round-trip.
         SourceScenario::new(
