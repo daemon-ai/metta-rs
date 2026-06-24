@@ -1,0 +1,9 @@
+[toolchain]
+channel = "nightly"
+profile = "minimal"
+components = [
+    "cargo",
+    "clippy",
+    "rust-src",
+    "rustfmt",
+]

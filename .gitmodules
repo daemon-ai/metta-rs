@@ -1,0 +1,9 @@
+[submodule "vendor/mork"]
+	path = vendor/mork
+	url = https://github.com/trueagi-io/MORK.git
+[submodule "vendor/PathMap"]
+	path = vendor/PathMap
+	url = https://github.com/Adam-Vandervorst/PathMap.git
+[submodule "vendor/hyperon"]
+	path = vendor/hyperon
+	url = https://github.com/trueagi-io/hyperon-experimental.git

@@ -1,0 +1,32 @@
+[workspace]
+members = [
+    "crates/metta-rs",
+    "crates/metta-rs-harness",
+]
+exclude = [
+    "vendor/PathMap",
+    "vendor/hyperon",
+    "vendor/mork",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/trueagi-io/metta-rs"
+
+[workspace.dependencies]
+metta-rs = { path = "crates/metta-rs" }
+
+# Editable upstreams live under vendor/ as git submodules. They are intentionally
+# path dependencies rather than flake inputs because later integration work
+# refactors these trees directly.
+hyperon = { path = "vendor/hyperon/lib", default-features = false }
+hyperon-atom = { path = "vendor/hyperon/hyperon-atom" }
+hyperon-space = { path = "vendor/hyperon/hyperon-space" }
+mork = { path = "vendor/mork/kernel", default-features = false }
+mork-expr = { path = "vendor/mork/expr" }
+mork-interning = { path = "vendor/mork/interning" }
+pathmap = { path = "vendor/PathMap", default-features = false }
