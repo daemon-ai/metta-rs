@@ -6,6 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# jemalloc only affects RSS/fragmentation, not counted bytes/atom; gated off by
+# default because tikv-jemalloc-sys needs a native build toolchain.
+jemalloc = ["dep:tikv-jemallocator"]
+
 [dependencies]
 metta-rs.workspace = true
 hyperon = { workspace = true }
@@ -14,6 +19,7 @@ hyperon-space = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 clap = { workspace = true }
+tikv-jemallocator = { version = "0.6", optional = true }
 
 [dev-dependencies]
 criterion = { workspace = true }

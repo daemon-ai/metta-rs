@@ -2,20 +2,28 @@
 //! to report bytes-per-atom for each backend. This is what makes the memory/scale
 //! win (or lack of one) observable rather than asserted.
 
-use std::alloc::{GlobalAlloc, Layout, System};
+use std::alloc::{GlobalAlloc, Layout};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static ALLOCATED: AtomicUsize = AtomicUsize::new(0);
 static DEALLOCATED: AtomicUsize = AtomicUsize::new(0);
 static PEAK_LIVE: AtomicUsize = AtomicUsize::new(0);
 
-/// A `System`-wrapping allocator that tracks live bytes and a peak watermark.
-/// Overhead is two relaxed atomics per (de)allocation.
+// The inner allocator the counter delegates to. jemalloc (behind the `jemalloc`
+// feature) only affects RSS/fragmentation, not the counted *requested* bytes.
+#[cfg(feature = "jemalloc")]
+const INNER: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+#[cfg(not(feature = "jemalloc"))]
+const INNER: std::alloc::System = std::alloc::System;
+
+/// An allocator that tracks live bytes and a peak watermark, delegating to an
+/// inner allocator (System, or jemalloc under the `jemalloc` feature). Overhead
+/// is two relaxed atomics per (de)allocation.
 pub struct CountingAlloc;
 
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let ptr = System.alloc(layout);
+        let ptr = INNER.alloc(layout);
         if !ptr.is_null() {
             let allocated = ALLOCATED.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
             let live = allocated.saturating_sub(DEALLOCATED.load(Ordering::Relaxed));
@@ -25,7 +33,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        System.dealloc(ptr, layout);
+        INNER.dealloc(ptr, layout);
         DEALLOCATED.fetch_add(layout.size(), Ordering::Relaxed);
     }
 }

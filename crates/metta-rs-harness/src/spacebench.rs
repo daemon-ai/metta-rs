@@ -2,12 +2,14 @@
 //! interpreter) across query-selectivity patterns, to show how the native
 //! indexed query scales with stored size for each backend.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Instant;
 
 use hyperon::space::grounding::GroundingSpace;
 use hyperon_atom::{Atom, VariableAtom};
 use hyperon_space::{DynSpace, Space, SpaceMut};
-use metta_rs::MorkSpace;
+use metta_rs::{MorkSpace, MorkStore};
 use serde::{Deserialize, Serialize};
 
 use crate::backend::Backend;
@@ -134,12 +136,159 @@ impl LoadStats {
     }
 }
 
-/// Measure the retained heap of loading `n` facts for `backend`. The space is
-/// held alive across the measurement and dropped afterwards.
+/// Measure the retained heap of loading `n` `PrefixShared` facts for `backend`.
 pub fn measure_load(backend: Backend, n: u64) -> LoadStats {
+    measure_load_shaped(backend, Shape::PrefixShared, n)
+}
+
+/// Atom-shape distributions for the memory matrix. Memory-only (no query), so
+/// these stress how each backend stores different structures rather than a
+/// single prefix-friendly relation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// `(edge sI vI)` - shared head, distinct args (favorable to prefix sharing).
+    PrefixShared,
+    /// `(rXXXXXXXX sI vI)` - scrambled head per atom (low prefix sharing).
+    RandomHeads,
+    /// `(w a0 a1 .. a6)` - arity 8, all-distinct args.
+    WideArity,
+    /// `(l1 (l2 (l3 (l4 sI))))` - depth 4 nesting (shared spine).
+    DeepNested,
+    /// `(num <i64>)` - grounded numeric arg (always-dynamic class + registry).
+    GroundedHeavy,
+    /// `dup` repeated N times - duplicate accounting / occurrence ids.
+    Duplicates,
+    /// `(edge sI vI)` spread round-robin over namespaces (RM only; RG is single).
+    MultiNamespace,
+}
+
+impl Shape {
+    pub fn id(&self) -> &'static str {
+        match self {
+            Shape::PrefixShared => "prefix_shared",
+            Shape::RandomHeads => "random_heads",
+            Shape::WideArity => "wide_arity",
+            Shape::DeepNested => "deep_nested",
+            Shape::GroundedHeavy => "grounded_heavy",
+            Shape::Duplicates => "duplicates",
+            Shape::MultiNamespace => "multi_namespace",
+        }
+    }
+
+    pub fn all() -> [Shape; 7] {
+        [
+            Shape::PrefixShared,
+            Shape::RandomHeads,
+            Shape::WideArity,
+            Shape::DeepNested,
+            Shape::GroundedHeavy,
+            Shape::Duplicates,
+            Shape::MultiNamespace,
+        ]
+    }
+
+    pub fn from_id(s: &str) -> Option<Shape> {
+        Shape::all().into_iter().find(|shape| shape.id() == s)
+    }
+
+    /// The atom stored at index `i` for this shape.
+    pub fn fact(&self, i: u64) -> Atom {
+        match self {
+            Shape::PrefixShared | Shape::MultiNamespace => Atom::expr([
+                Atom::sym("edge"),
+                Atom::sym(format!("s{i}")),
+                Atom::sym(format!("v{i}")),
+            ]),
+            Shape::RandomHeads => {
+                // Spread the leading bytes so almost nothing shares a prefix.
+                let scrambled = i.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (i >> 29);
+                Atom::expr([
+                    Atom::sym(format!("r{scrambled:016x}")),
+                    Atom::sym(format!("s{i}")),
+                    Atom::sym(format!("v{i}")),
+                ])
+            }
+            Shape::WideArity => {
+                let mut children = vec![Atom::sym("w")];
+                for j in 0..7 {
+                    children.push(Atom::sym(format!("a{i}_{j}")));
+                }
+                Atom::expr(children)
+            }
+            Shape::DeepNested => Atom::expr([
+                Atom::sym("l1"),
+                Atom::expr([
+                    Atom::sym("l2"),
+                    Atom::expr([
+                        Atom::sym("l3"),
+                        Atom::expr([Atom::sym("l4"), Atom::sym(format!("s{i}"))]),
+                    ]),
+                ]),
+            ]),
+            Shape::GroundedHeavy => Atom::expr([Atom::sym("num"), Atom::value(i as i64)]),
+            Shape::Duplicates => Atom::sym("dup"),
+        }
+    }
+}
+
+/// Stored path length (bytes) for one atom of `shape`: the encoded atom plus the
+/// namespace/class/occurrence wrapper. This is the "logical" footprint per atom;
+/// measured bytes/atom above it is PathMap node + registry overhead.
+pub fn encoded_path_bytes(shape: Shape) -> usize {
+    use metta_rs::{codec, grounded::GroundedRegistry, namespace};
+    let mut reg = GroundedRegistry::new();
+    match codec::encode(&shape.fact(0), &mut reg) {
+        Ok(enc) => namespace::key(0, namespace::CLASS_INDEXED, enc.as_bytes(), 0).len(),
+        Err(_) => 0,
+    }
+}
+
+/// Number of namespaces used by the `MultiNamespace` shape (RM only).
+const MULTI_NAMESPACE_COUNT: u64 = 100;
+
+/// Build and hold `n` atoms of `shape` for `backend`. The returned vector keeps
+/// the space(s) - and thus all retained allocations - alive until dropped.
+fn loaded_shaped(backend: Backend, shape: Shape, n: u64) -> Vec<DynSpace> {
+    match backend {
+        Backend::ReferenceGrounding => {
+            let space: DynSpace = GroundingSpace::new().into();
+            {
+                let mut s = space.borrow_mut();
+                for i in 0..n {
+                    s.add(shape.fact(i));
+                }
+            }
+            vec![space]
+        }
+        _ if shape == Shape::MultiNamespace => {
+            let store = Rc::new(RefCell::new(MorkStore::new()));
+            let views: Vec<DynSpace> = (0..MULTI_NAMESPACE_COUNT)
+                .map(|ns| MorkSpace::new(Rc::clone(&store), ns).into())
+                .collect();
+            for i in 0..n {
+                let view = &views[(i % MULTI_NAMESPACE_COUNT) as usize];
+                view.borrow_mut().add(shape.fact(i));
+            }
+            views
+        }
+        _ => {
+            let space: DynSpace = MorkSpace::standalone().into();
+            {
+                let mut s = space.borrow_mut();
+                for i in 0..n {
+                    s.add(shape.fact(i));
+                }
+            }
+            vec![space]
+        }
+    }
+}
+
+/// Measure retained heap of loading `n` atoms of `shape` for `backend`.
+pub fn measure_load_shaped(backend: Backend, shape: Shape, n: u64) -> LoadStats {
     crate::meter::reset_peak();
     let before = crate::meter::live_bytes();
-    let space = loaded_space(backend, n);
+    let held = loaded_shaped(backend, shape, n);
     let after = crate::meter::live_bytes();
     let stats = LoadStats {
         backend,
@@ -147,6 +296,6 @@ pub fn measure_load(backend: Backend, n: u64) -> LoadStats {
         live_bytes: after.saturating_sub(before),
         peak_rss_kb: crate::meter::peak_rss_kb(),
     };
-    drop(space);
+    drop(held);
     stats
 }
