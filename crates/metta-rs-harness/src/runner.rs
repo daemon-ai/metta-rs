@@ -7,6 +7,10 @@ use hyperon::metta::runner::modules::ModId;
 use hyperon::metta::runner::Metta;
 use hyperon::metta::text::SExprParser;
 use hyperon_atom::Atom;
+#[cfg(feature = "reducer")]
+use hyperon_atom::VariableAtom;
+#[cfg(feature = "reducer")]
+use hyperon_space::Space;
 use hyperon_space::SpaceMut;
 
 use crate::backend::Backend;
@@ -134,41 +138,111 @@ fn evaluate_via_reducer(
     source: &str,
     backend: Backend,
 ) -> (EvalOutcome, ReducerStats) {
+    // Parse the whole script up front so the compiled program (TM-C) can be
+    // built from all equations before any bang is evaluated.
+    let mut atoms: Vec<Atom> = Vec::new();
+    {
+        let tokenizer = metta.tokenizer().borrow();
+        let mut parser = SExprParser::new(source);
+        loop {
+            match parser.parse(&tokenizer) {
+                Ok(Some(atom)) => atoms.push(atom),
+                Ok(None) => break,
+                Err(err) => return (EvalOutcome::error(err), ReducerStats::default()),
+            }
+        }
+    }
+
     let compile_enabled = matches!(backend, Backend::TieredCompiled);
-    let tiered = TieredReducer::new(metta, compile_enabled);
+    let tiered = build_tiered(metta, compile_enabled, &atoms);
 
-    let tokenizer = metta.tokenizer().borrow();
-    let mut parser = SExprParser::new(source);
     let bang_symbol = Atom::sym("!");
-
     let mut groups: Vec<Vec<Atom>> = Vec::new();
     let mut stats = ReducerStats::default();
     let mut interpret_next = false;
 
-    loop {
-        match parser.parse(&tokenizer) {
-            Ok(Some(atom)) => {
-                if atom == bang_symbol {
-                    interpret_next = true;
-                } else if interpret_next {
-                    interpret_next = false;
-                    stats.reducer_steps += 1;
-                    let outcome = tiered.evaluate(atom);
-                    if outcome.deopted {
-                        stats.deopts += 1;
-                    }
-                    match outcome.results {
-                        Ok(results) => groups.push(results),
-                        Err(err) => return (EvalOutcome::error(err), stats),
-                    }
-                } else {
-                    metta.module_space(ModId::TOP).borrow_mut().add(atom);
-                }
+    for atom in atoms {
+        if atom == bang_symbol {
+            interpret_next = true;
+        } else if interpret_next {
+            interpret_next = false;
+            stats.reducer_steps += 1;
+            let outcome = tiered.evaluate(atom);
+            if outcome.deopted {
+                stats.deopts += 1;
             }
-            Ok(None) => break,
-            Err(err) => return (EvalOutcome::error(err), stats),
+            match outcome.results {
+                Ok(results) => groups.push(results),
+                Err(err) => return (EvalOutcome::error(err), stats),
+            }
+        } else {
+            metta.module_space(ModId::TOP).borrow_mut().add(atom);
         }
     }
 
     (EvalOutcome::from_results(groups), stats)
+}
+
+/// Build the tiered reducer; under the `reducer` feature, `TM-C` gets a compiled
+/// program built from the script's `(= lhs rhs)` equations.
+#[cfg(feature = "reducer")]
+fn build_tiered<'a>(metta: &'a Metta, compile_enabled: bool, atoms: &[Atom]) -> TieredReducer<'a> {
+    if !compile_enabled {
+        return TieredReducer::new(metta, false);
+    }
+    let equations = collect_equations(atoms);
+    // Soundness: the compiled reducer only knows the user's equations. If a
+    // function head is *also* defined by the imported stdlib, the reference would
+    // reduce via the extra rules too (different result multiset), so do not
+    // compile - deopt to the reference instead. The user defs are not added to
+    // the module space until after this call, so a non-empty query here means
+    // stdlib already defines that head.
+    if equations.is_empty() || stdlib_defines_any_head(metta, &equations) {
+        return TieredReducer::new(metta, true);
+    }
+    TieredReducer::with_compiled(metta, &equations)
+}
+
+/// Whether the (stdlib-only) module space already has a `(= lhs $X)` rule for any
+/// of the user's equation LHSs.
+#[cfg(feature = "reducer")]
+fn stdlib_defines_any_head(metta: &Metta, equations: &[(Atom, Atom)]) -> bool {
+    let space = metta.module_space(ModId::TOP);
+    let eq = Atom::sym("=");
+    equations.iter().any(|(lhs, _)| {
+        let x = Atom::Variable(VariableAtom::new("__reduceX").make_unique());
+        let query = Atom::expr([eq.clone(), lhs.clone(), x]);
+        !space.borrow().query(&query).is_empty()
+    })
+}
+
+#[cfg(not(feature = "reducer"))]
+fn build_tiered<'a>(metta: &'a Metta, compile_enabled: bool, _atoms: &[Atom]) -> TieredReducer<'a> {
+    TieredReducer::new(metta, compile_enabled)
+}
+
+/// Collect top-level `(= lhs rhs)` equations (skipping bang targets).
+#[cfg(feature = "reducer")]
+fn collect_equations(atoms: &[Atom]) -> Vec<(Atom, Atom)> {
+    let eq = Atom::sym("=");
+    let bang = Atom::sym("!");
+    let mut out = Vec::new();
+    let mut skip_next = false;
+    for atom in atoms {
+        if *atom == bang {
+            skip_next = true;
+            continue;
+        }
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if let Atom::Expression(e) = atom {
+            let cs = e.children();
+            if cs.len() == 3 && cs[0] == eq {
+                out.push((cs[1].clone(), cs[2].clone()));
+            }
+        }
+    }
+    out
 }

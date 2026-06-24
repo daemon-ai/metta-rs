@@ -15,6 +15,8 @@ use hyperon_atom::Atom;
 use metta_rs::reducer::{
     Budget, DeoptReason, EvalStep, EvaluationContext, MeTTaReducer, MorkReducer,
 };
+#[cfg(feature = "reducer")]
+use metta_rs::compile::{MorkProgram, ReduceOutcome};
 
 /// The canonical reference path: evaluate one expression via the Hyperon
 /// interpreter, reproducing `Metta::run`'s per-bang semantics.
@@ -47,8 +49,12 @@ pub struct BangOutcome {
 pub struct TieredReducer<'a> {
     reference: ReferenceReducer<'a>,
     /// `false` for `TM-F` (forced fallback: never attempt the compiled path);
-    /// `true` for `TM-C` (attempt the compiled path first). In 10.1 both deopt.
+    /// `true` for `TM-C` (attempt the compiled path first).
     compile_enabled: bool,
+    /// The compiled program for `TM-C` (Phase 10.2b). `None` for `TM-F` and when
+    /// the `reducer` feature is off (then `TM-C` deopts as in 10.1).
+    #[cfg(feature = "reducer")]
+    program: Option<MorkProgram>,
 }
 
 impl<'a> TieredReducer<'a> {
@@ -56,12 +62,38 @@ impl<'a> TieredReducer<'a> {
         Self {
             reference: ReferenceReducer::new(metta),
             compile_enabled,
+            #[cfg(feature = "reducer")]
+            program: None,
         }
     }
 
-    /// Evaluate one bang expression: consult the compiled path, then deopt to
+    /// `TM-C` with a compiled program built from the scenario's equations.
+    #[cfg(feature = "reducer")]
+    pub fn with_compiled(metta: &'a Metta, equations: &[(Atom, Atom)]) -> Self {
+        Self {
+            reference: ReferenceReducer::new(metta),
+            compile_enabled: true,
+            program: Some(MorkProgram::compile(equations)),
+        }
+    }
+
+    /// Evaluate one bang expression: try the compiled in-MORK path, then deopt to
     /// the reference interpreter, reporting whether a deopt happened.
     pub fn evaluate(&self, expr: Atom) -> BangOutcome {
+        #[cfg(feature = "reducer")]
+        if let Some(program) = &self.program {
+            let budget = Budget {
+                max_steps: 100_000,
+                max_results: usize::MAX,
+                deadline: None,
+            };
+            match program.reduce(&expr, &budget) {
+                ReduceOutcome::Reduced(results) => {
+                    return BangOutcome { results: Ok(results), deopted: false };
+                }
+                ReduceOutcome::Deopt(_) => {} // fall through to the reference path
+            }
+        }
         let deopted = self.consult_compiled(&expr);
         let results = self.reference.evaluate(expr);
         BangOutcome { results, deopted }

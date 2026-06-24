@@ -10,6 +10,9 @@ repository.workspace = true
 # jemalloc only affects RSS/fragmentation, not counted bytes/atom; gated off by
 # default because tikv-jemalloc-sys needs a native build toolchain.
 jemalloc = ["dep:tikv-jemallocator"]
+# Enables the compiled (TM-C) in-MORK reduction path (Phase 10.2b). Off by
+# default so the base workspace build stays light (no kernel/jemalloc).
+reducer = ["metta-rs/reducer"]
 
 [dependencies]
 metta-rs.workspace = true

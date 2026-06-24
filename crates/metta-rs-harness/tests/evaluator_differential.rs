@@ -43,8 +43,14 @@ fn tiered_reducer_matches_rm() {
         let rm = run(Backend::ReferenceMork, &scenario);
         for tm in [Backend::TieredForcedFallback, Backend::TieredCompiled] {
             let rec = run(tm, &scenario);
-            // The reducer path must report a deopt for every bang in 10.1.
-            if rec.metrics.reducer_steps > 0 && rec.metrics.deopts != rec.metrics.reducer_steps {
+            // TM-F always deopts; TM-C also deopts everywhere unless the
+            // `reducer` feature compiles a path (Phase 10.2b).
+            let expect_all_deopt =
+                tm == Backend::TieredForcedFallback || cfg!(not(feature = "reducer"));
+            if expect_all_deopt
+                && rec.metrics.reducer_steps > 0
+                && rec.metrics.deopts != rec.metrics.reducer_steps
+            {
                 failures.push(format!(
                     "{} [{}]: {} of {} bangs deopted (expected all)",
                     scenario.id(), tm.id(), rec.metrics.deopts, rec.metrics.reducer_steps
@@ -60,5 +66,35 @@ fn tiered_reducer_matches_rm() {
         failures.is_empty(),
         "TM vs RM divergences:\n{}",
         failures.join("\n")
+    );
+}
+
+/// Phase 10.2b: under the `reducer` feature, `TM-C` actually reduces a chunk of
+/// the built-in corpus *in MORK* (deopt < steps), still matches RM, and deopts
+/// the cases needing descent under constructors / grounded ops (count, joins).
+#[cfg(feature = "reducer")]
+#[test]
+fn compiled_reduction_exercised() {
+    let mut failures = Vec::new();
+    let mut total_steps = 0u64;
+    let mut total_deopts = 0u64;
+
+    for scenario in corpus::builtin() {
+        let rm = run(Backend::ReferenceMork, &scenario);
+        let tmc = run(Backend::TieredCompiled, &scenario);
+
+        let divergences = compare(&rm, &tmc);
+        if !divergences.is_empty() {
+            failures.push(format!("{} [TM-C vs RM]: {:?}", scenario.id(), divergences));
+        }
+        total_steps += tmc.metrics.reducer_steps;
+        total_deopts += tmc.metrics.deopts;
+    }
+
+    assert!(failures.is_empty(), "TM-C vs RM divergences:\n{}", failures.join("\n"));
+    assert!(total_steps > 0, "no bangs evaluated via the reducer");
+    assert!(
+        total_deopts < total_steps,
+        "expected some bangs to reduce in-MORK (deopt < steps), got {total_deopts}/{total_steps}"
     );
 }

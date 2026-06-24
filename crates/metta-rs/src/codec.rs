@@ -66,6 +66,20 @@ pub fn encode_query_bytes(atom: &Atom) -> Result<(Vec<u8>, Vec<VariableAtom>)> {
     Ok((out, vars))
 }
 
+/// Encode `atom` with `mork_expr`'s 0-based `VarRef` convention into `out`,
+/// sharing `vars` and `registry` with the caller. The reducer compiler uses this
+/// to encode a rule's LHS and RHS with one shared `vars` (so a variable keeps a
+/// consistent index across LHS/RHS) and one shared `registry` (so grounded
+/// values round-trip across the seed, rules, and decoded results).
+pub fn encode_zero_based_into(
+    atom: &Atom,
+    out: &mut Vec<u8>,
+    vars: &mut Vec<VariableAtom>,
+    registry: &mut GroundedRegistry,
+) -> Result<()> {
+    encode_query_inner(atom, out, vars, registry)
+}
+
 /// Encode a query pattern using `mork_expr`'s variable convention: the `k`-th
 /// distinct variable is a `NewVar`, and every repeat is `VarRef(k)` with a
 /// **0-based** index. This differs from the storage codec ([`encode_insert`]),

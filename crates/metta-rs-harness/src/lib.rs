@@ -19,7 +19,10 @@ pub mod spacebench;
 pub mod workload;
 
 /// Counting global allocator, so the harness can measure bytes-per-atom for each
-/// backend. (PathMap's `jemalloc` feature is off, so we own the global allocator.)
+/// backend. Disabled under the `reducer` feature, which pulls the MORK kernel
+/// (and PathMap's `jemalloc`, itself a `#[global_allocator]`); the memory
+/// benchmarks that need this counter run without the `reducer` feature.
+#[cfg(not(feature = "reducer"))]
 #[global_allocator]
 static GLOBAL: meter::CountingAlloc = meter::CountingAlloc;
 

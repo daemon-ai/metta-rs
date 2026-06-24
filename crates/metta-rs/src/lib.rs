@@ -31,6 +31,16 @@ pub use store::MorkStore;
 #[cfg(feature = "reducer")]
 pub use ::mork as kernel;
 
+/// Safe, bounded, panic-safe adapter over the MORK kernel rewrite engine
+/// (Phase 10.2a). The reduction compiler (10.2b) drives reduction through this.
+#[cfg(feature = "reducer")]
+pub mod kernel_adapter;
+
+/// Compile pure equality programs to self-driving MORK exec-records and reduce
+/// in the kernel (Phase 10.2b, top-level subset).
+#[cfg(feature = "reducer")]
+pub mod compile;
+
 /// Version of the adapter API.
 pub const ADAPTER_API_VERSION: &str = env!("CARGO_PKG_VERSION");
 
