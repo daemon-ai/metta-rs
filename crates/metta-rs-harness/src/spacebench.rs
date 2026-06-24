@@ -112,3 +112,41 @@ pub fn time_query(space: &DynSpace, pattern: Pattern) -> (u64, usize) {
     let results = space.borrow().query(&query).into_iter().count();
     (start.elapsed().as_micros() as u64, results)
 }
+
+/// Memory footprint of loading `n` relational facts into a fresh space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadStats {
+    pub backend: Backend,
+    pub n: u64,
+    /// Live bytes retained by the loaded space (delta across the load).
+    pub live_bytes: usize,
+    /// Process peak RSS in kB after the load, if available.
+    pub peak_rss_kb: Option<u64>,
+}
+
+impl LoadStats {
+    pub fn bytes_per_atom(&self) -> f64 {
+        if self.n == 0 {
+            0.0
+        } else {
+            self.live_bytes as f64 / self.n as f64
+        }
+    }
+}
+
+/// Measure the retained heap of loading `n` facts for `backend`. The space is
+/// held alive across the measurement and dropped afterwards.
+pub fn measure_load(backend: Backend, n: u64) -> LoadStats {
+    crate::meter::reset_peak();
+    let before = crate::meter::live_bytes();
+    let space = loaded_space(backend, n);
+    let after = crate::meter::live_bytes();
+    let stats = LoadStats {
+        backend,
+        n,
+        live_bytes: after.saturating_sub(before),
+        peak_rss_kb: crate::meter::peak_rss_kb(),
+    };
+    drop(space);
+    stats
+}

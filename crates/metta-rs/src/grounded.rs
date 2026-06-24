@@ -1,15 +1,24 @@
-//! Registry that gives every grounded atom a stable adapter-owned identity.
+//! Registry that gives every grounded atom **occurrence** a distinct
+//! adapter-owned identity.
 //!
 //! MORK's path encoding only stores symbols, variables, and expression arities.
-//! Grounded atoms (numbers, strings, custom values) are therefore interned here:
-//! the codec emits a small sentinel "symbol" carrying the registry id, and the
-//! original [`Atom`] is recovered by cloning the registered entry. Interning is
-//! deduplicated by [`PartialEq`], so equal grounded atoms encode to identical
-//! bytes (required for exact-path removal and duplicate accounting).
+//! Grounded atoms (numbers, strings, mutable `State`, custom values) are interned
+//! here: the codec emits a small sentinel "symbol" carrying the registry id, and
+//! the original [`Atom`] is recovered by cloning the registered entry.
+//!
+//! Interning does **not** deduplicate. Each `add` of a grounded atom gets a fresh
+//! id, preserving per-instance identity. This matters for mutable groundeds such
+//! as MeTTa's `State` (`Rc<RefCell<..>>`): two States that are equal-by-value at
+//! insert time are still independent objects, and a later `change-state!` on one
+//! must not appear to change the other. (A `State` clone shares its own `Rc`, so
+//! the registry clone tracks that one instance's live mutation.) Atoms containing
+//! grounded values are stored in the always-candidate class (see
+//! [`crate::store`]), so the byte encoding of a grounded is never used to prune a
+//! query -- matching is always confirmed by Hyperon's matcher on the live value.
 
 use hyperon_atom::Atom;
 
-/// Maps grounded atoms to stable u32 ids and back.
+/// Maps grounded-atom occurrences to distinct u32 ids and back.
 #[derive(Debug, Default, Clone)]
 pub struct GroundedRegistry {
     entries: Vec<Atom>,
@@ -20,20 +29,12 @@ impl GroundedRegistry {
         Self::default()
     }
 
-    /// Return the id for `atom`, registering it if it is not already known.
-    /// Deduplicates by structural equality so equal grounded atoms share an id.
+    /// Register `atom` and return a fresh id. Never deduplicates: distinct adds
+    /// of equal-by-value groundeds get distinct identities.
     pub fn intern(&mut self, atom: &Atom) -> u32 {
-        if let Some(id) = self.lookup(atom) {
-            return id;
-        }
         let id = self.entries.len() as u32;
         self.entries.push(atom.clone());
         id
-    }
-
-    /// Return the id for `atom` if it has already been registered.
-    pub fn lookup(&self, atom: &Atom) -> Option<u32> {
-        self.entries.iter().position(|e| e == atom).map(|i| i as u32)
     }
 
     /// Recover the grounded atom registered under `id`.

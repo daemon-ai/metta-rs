@@ -77,6 +77,10 @@ impl EvalOutcome {
 pub struct Metrics {
     pub wall_us: u64,
     pub result_count: usize,
+    /// Number of MorkSpace `single_query` calls during the run (0 for RG).
+    pub queries: u64,
+    /// Total candidate atoms the prefilter visited across those queries.
+    pub candidates_visited: u64,
 }
 
 /// One machine-readable record per (backend, scenario) run.

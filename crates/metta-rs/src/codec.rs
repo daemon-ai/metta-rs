@@ -163,13 +163,14 @@ fn encode_lookup_inner(
             write_variable(out, vars, v)?;
             Ok(true)
         }
-        Atom::Grounded(_) => match registry.lookup(atom) {
-            Some(id) => {
-                write_grounded(out, id);
-                Ok(true)
-            }
-            None => Ok(false),
-        },
+        // A grounded atom occurrence cannot be located by bytes (each occurrence
+        // has a distinct identity). Atoms containing groundeds are removed via the
+        // dynamic-class equality scan in `MorkStore::remove`, so this path is only
+        // reached for grounded-free atoms in practice.
+        Atom::Grounded(_) => {
+            let _ = registry;
+            Ok(false)
+        }
         Atom::Expression(e) => {
             let children = e.children();
             write_arity(out, children.len())?;
@@ -243,81 +244,65 @@ fn decode_inner(
 }
 
 /// The ground byte-prefix of a query, used to descend the MORK trie to the
-/// subtree containing all atoms that can possibly match.
+/// subtree of indexable atoms that can possibly match.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum QueryPrefix {
-    /// Descend the trie by `bytes`. `fully_ground` is true when the query has no
-    /// variables, so `bytes` is the complete encoding (an exact lookup).
-    Prefix { bytes: Vec<u8>, fully_ground: bool },
-    /// The query references a grounded atom or oversize term that was never
-    /// stored, so nothing can match: the caller should return no results.
-    Absent,
+pub struct QueryPrefix {
+    /// Bytes to descend the indexed subtree by.
+    pub bytes: Vec<u8>,
+    /// True when the query has no variables/groundeds, so `bytes` is the complete
+    /// encoding (an exact lookup).
+    pub fully_ground: bool,
 }
 
-/// Extract the contiguous ground byte-prefix of `atom` (the bytes before its
-/// first variable). The result is a sound byte-prefix of every stored atom that
-/// can match `atom`, so descending the trie to it never drops a true match.
-pub fn encode_query_prefix(atom: &Atom, registry: &GroundedRegistry) -> QueryPrefix {
+/// Extract the contiguous ground byte-prefix of `atom`: the bytes before its
+/// first "wildcard" position (a variable, a grounded atom, or an oversize term).
+/// The result is a sound byte-prefix of every *indexable* stored atom that can
+/// match `atom`, so descending the indexed subtree to it never drops a true
+/// match. Atoms with variables/groundeds live in the always-candidate class and
+/// are matched separately, so a grounded in the query is treated as a wildcard.
+pub fn encode_query_prefix(atom: &Atom, _registry: &GroundedRegistry) -> QueryPrefix {
     let mut out = Vec::new();
     let mut stopped = false;
-    if build_prefix(atom, &mut out, &mut stopped, registry) {
-        QueryPrefix::Absent
-    } else {
-        QueryPrefix::Prefix {
-            bytes: out,
-            fully_ground: !stopped,
-        }
+    build_prefix(atom, &mut out, &mut stopped);
+    QueryPrefix {
+        bytes: out,
+        fully_ground: !stopped,
     }
 }
 
-/// Returns `true` if the (sub)atom proves the query can match nothing (an
-/// unregistered grounded or an oversize term). Stops writing at the first
-/// variable via `stopped`.
-fn build_prefix(
-    atom: &Atom,
-    out: &mut Vec<u8>,
-    stopped: &mut bool,
-    registry: &GroundedRegistry,
-) -> bool {
+/// Append ground bytes until the first wildcard position (variable, grounded, or
+/// oversize term), at which point `stopped` is set and no further bytes are
+/// written.
+fn build_prefix(atom: &Atom, out: &mut Vec<u8>, stopped: &mut bool) {
     if *stopped {
-        return false;
+        return;
     }
     match atom {
-        Atom::Variable(_) => {
+        Atom::Variable(_) | Atom::Grounded(_) => {
             *stopped = true;
-            false
         }
         Atom::Symbol(s) => {
             let bytes = s.name().as_bytes();
             if bytes.is_empty() || bytes.len() > MAX_TAG_VALUE {
-                return true; // cannot have been stored, so nothing matches
+                *stopped = true; // not byte-representable: treat as a wildcard
+                return;
             }
             out.push(item_byte(Tag::SymbolSize(bytes.len() as u8)));
             out.extend_from_slice(bytes);
-            false
         }
-        Atom::Grounded(_) => match registry.lookup(atom) {
-            Some(id) => {
-                write_grounded(out, id);
-                false
-            }
-            None => true, // grounded value never stored here
-        },
         Atom::Expression(e) => {
             let children = e.children();
             if children.len() > MAX_TAG_VALUE {
-                return true;
+                *stopped = true;
+                return;
             }
             out.push(item_byte(Tag::Arity(children.len() as u8)));
             for child in children {
                 if *stopped {
                     break;
                 }
-                if build_prefix(child, out, stopped, registry) {
-                    return true;
-                }
+                build_prefix(child, out, stopped);
             }
-            false
         }
     }
 }
@@ -331,67 +316,63 @@ mod tests {
         let mut reg = GroundedRegistry::new();
         let atom = Atom::expr([Atom::sym("k"), Atom::sym("s0")]);
         let full = encode(&atom, &mut reg).unwrap();
-        match encode_query_prefix(&atom, &reg) {
-            QueryPrefix::Prefix { bytes, fully_ground } => {
-                assert!(fully_ground);
-                assert_eq!(bytes, full.as_bytes());
-            }
-            QueryPrefix::Absent => panic!("ground atom must not be Absent"),
-        }
+        let prefix = encode_query_prefix(&atom, &reg);
+        assert!(prefix.fully_ground);
+        assert_eq!(prefix.bytes, full.as_bytes());
     }
 
     #[test]
     fn anchored_prefix_stops_at_first_variable() {
-        let mut reg = GroundedRegistry::new();
+        let reg = GroundedRegistry::new();
         // (edge a $x): prefix is the encoding of the ground head "(edge a" part.
         let query = Atom::expr([Atom::sym("edge"), Atom::sym("a"), Atom::var("x")]);
-        let expected_prefix = {
-            let mut out = Vec::new();
-            out.push(item_byte(Tag::Arity(3)));
-            out.push(item_byte(Tag::SymbolSize(4)));
-            out.extend_from_slice(b"edge");
-            out.push(item_byte(Tag::SymbolSize(1)));
-            out.extend_from_slice(b"a");
-            out
-        };
-        match encode_query_prefix(&query, &reg) {
-            QueryPrefix::Prefix { bytes, fully_ground } => {
-                assert!(!fully_ground);
-                assert_eq!(bytes, expected_prefix);
-            }
-            QueryPrefix::Absent => panic!("should produce a prefix"),
-        }
+        let mut expected = Vec::new();
+        expected.push(item_byte(Tag::Arity(3)));
+        expected.push(item_byte(Tag::SymbolSize(4)));
+        expected.extend_from_slice(b"edge");
+        expected.push(item_byte(Tag::SymbolSize(1)));
+        expected.extend_from_slice(b"a");
+
+        let prefix = encode_query_prefix(&query, &reg);
+        assert!(!prefix.fully_ground);
+        assert_eq!(prefix.bytes, expected);
     }
 
     #[test]
     fn variable_first_prefix_is_arity_only() {
         let reg = GroundedRegistry::new();
         let query = Atom::expr([Atom::var("p"), Atom::sym("a"), Atom::sym("b")]);
-        match encode_query_prefix(&query, &reg) {
-            QueryPrefix::Prefix { bytes, fully_ground } => {
-                assert!(!fully_ground);
-                assert_eq!(bytes, vec![item_byte(Tag::Arity(3))]);
-            }
-            QueryPrefix::Absent => panic!("should produce a prefix"),
-        }
+        let prefix = encode_query_prefix(&query, &reg);
+        assert!(!prefix.fully_ground);
+        assert_eq!(prefix.bytes, vec![item_byte(Tag::Arity(3))]);
     }
 
     #[test]
     fn bare_variable_prefix_is_empty() {
         let reg = GroundedRegistry::new();
-        match encode_query_prefix(&Atom::var("x"), &reg) {
-            QueryPrefix::Prefix { bytes, fully_ground } => {
-                assert!(!fully_ground);
-                assert!(bytes.is_empty());
-            }
-            QueryPrefix::Absent => panic!("bare variable matches everything"),
-        }
+        let prefix = encode_query_prefix(&Atom::var("x"), &reg);
+        assert!(!prefix.fully_ground);
+        assert!(prefix.bytes.is_empty());
     }
 
     #[test]
-    fn unregistered_grounded_is_absent() {
+    fn grounded_in_query_is_a_wildcard_not_absent() {
         let reg = GroundedRegistry::new();
-        assert_eq!(encode_query_prefix(&Atom::value(7i64), &reg), QueryPrefix::Absent);
+        // A grounded atom stops the prefix (treated as a wildcard); the matching
+        // stored atoms live in the always-candidate class.
+        let prefix = encode_query_prefix(&Atom::value(7i64), &reg);
+        assert!(!prefix.fully_ground);
+        assert!(prefix.bytes.is_empty());
+
+        // (foo 42): prefix is "(foo", stopping at the grounded argument.
+        let query = Atom::expr([Atom::sym("foo"), Atom::value(42i64)]);
+        let mut expected = Vec::new();
+        expected.push(item_byte(Tag::Arity(2)));
+        expected.push(item_byte(Tag::SymbolSize(3)));
+        expected.extend_from_slice(b"foo");
+        let prefix = encode_query_prefix(&query, &reg);
+        assert!(!prefix.fully_ground);
+        assert_eq!(prefix.bytes, expected);
     }
 }
 

@@ -41,6 +41,18 @@ pub fn parse_expected_fail(contents: &str) -> HashSet<String> {
         .collect()
 }
 
+/// Percentile (0.0..=1.0) of a slice of samples using nearest-rank. Returns 0 for
+/// an empty slice. Does not require the input to be pre-sorted.
+pub fn percentile(samples: &[u64], p: f64) -> u64 {
+    if samples.is_empty() {
+        return 0;
+    }
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    let rank = (p.clamp(0.0, 1.0) * (sorted.len() - 1) as f64).round() as usize;
+    sorted[rank]
+}
+
 /// Least-squares slope of log(latency) vs log(n): the scaling exponent beta in
 /// `latency ~ a * n^beta`. Needs at least two distinct sizes.
 pub fn fit_scaling_exponent(samples: &[(f64, f64)]) -> Option<f64> {

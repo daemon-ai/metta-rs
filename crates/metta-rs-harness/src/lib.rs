@@ -9,12 +9,18 @@
 pub mod backend;
 pub mod counters;
 pub mod corpus;
+pub mod meter;
 pub mod oracle;
 pub mod outcome;
 pub mod report;
 pub mod runner;
 pub mod spacebench;
 pub mod workload;
+
+/// Counting global allocator, so the harness can measure bytes-per-atom for each
+/// backend. (PathMap's `jemalloc` feature is off, so we own the global allocator.)
+#[global_allocator]
+static GLOBAL: meter::CountingAlloc = meter::CountingAlloc;
 
 pub use backend::Backend;
 pub use oracle::{compare, Divergence};

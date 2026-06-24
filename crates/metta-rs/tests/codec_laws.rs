@@ -69,11 +69,17 @@ fn distinct_variable_structure_encodes_differently() {
 }
 
 #[test]
-fn equal_grounded_atoms_share_encoding() {
+fn grounded_atoms_get_per_instance_identity() {
+    // Grounded atoms are no longer deduped: each registration is a distinct
+    // identity, so equal-by-value groundeds encode to different ids. This is
+    // required to keep mutable groundeds (e.g. State) independent.
     let mut reg = GroundedRegistry::new();
     let a = encode(&Atom::value(42i64), &mut reg).unwrap();
     let b = encode(&Atom::value(42i64), &mut reg).unwrap();
-    assert_eq!(a, b, "equal grounded atoms must encode identically");
+    assert_ne!(a, b, "distinct grounded registrations must have distinct identity");
+    // Each still round-trips to an equal atom.
+    assert_eq!(decode(a.as_bytes(), &reg).unwrap(), Atom::value(42i64));
+    assert_eq!(decode(b.as_bytes(), &reg).unwrap(), Atom::value(42i64));
 }
 
 #[test]

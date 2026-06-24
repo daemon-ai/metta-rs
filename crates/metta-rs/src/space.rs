@@ -62,6 +62,8 @@ impl MorkSpace {
             }
         };
 
+        crate::counters::record_query(entries.len() as u64);
+
         let query_vars: HashSet<&VariableAtom> =
             query.iter().filter_type::<&VariableAtom>().collect();
 

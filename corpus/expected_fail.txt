@@ -5,13 +5,7 @@
 # Reducer (TM-*), oversize encodings, persistence, and large-scale benchmark
 # gates are tracked as the standard elsewhere (benches and dedicated tests).
 #
-# Real-corpus (Phase 3) known non-parity, with reasons:
-#
-# Mutable grounded State identity. The GroundedRegistry dedups grounded atoms by
-# value, which collapses independent mutable `State` instances; and custom-match
-# groundeds cannot be soundly byte-prefiltered. Needs the grounded-identity /
-# custom-match design (PR5).
-regression.e3_match_states
+# Real-corpus known non-parity, with reasons:
 #
 # Module fragments, not standalone programs: both backends error identically on
 # the standalone `import!`, differing only in the backend's Space Display name

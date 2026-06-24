@@ -74,6 +74,7 @@ impl Scenario for SourceScenario {
 /// rather than aborting the run. The `Metta` runner is created inside the
 /// guarded closure, so a panic drops it and cannot contaminate later runs.
 pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
+    metta_rs::counters::reset();
     let start = Instant::now();
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
         let metta = backend.build_metta();
@@ -84,6 +85,7 @@ pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
     }))
     .unwrap_or_else(|payload| EvalOutcome::error(format!("panic: {}", panic_message(payload))));
     let wall_us = start.elapsed().as_micros() as u64;
+    let counters = metta_rs::counters::snapshot();
     let result_count = outcome.result_count();
     RunRecord {
         backend,
@@ -93,6 +95,8 @@ pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
         metrics: Metrics {
             wall_us,
             result_count,
+            queries: counters.queries,
+            candidates_visited: counters.candidates_visited,
         },
     }
 }

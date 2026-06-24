@@ -7,22 +7,26 @@
 //! ```
 //!
 //! - the namespace prefix isolates logical spaces inside one `PathMap`;
-//! - the **class** byte separates ground atoms ([`CLASS_GROUND`]) from
-//!   variable-bearing atoms ([`CLASS_VAR`]). Ground atoms can be found soundly by
-//!   descending the trie to a query's ground prefix; variable-bearing atoms
-//!   (rules) must always be considered as match candidates, so they live in a
-//!   separate subtree that is enumerated wholesale (their count is bounded by
-//!   program size, not data size);
+//! - the **class** byte separates indexable atoms ([`CLASS_INDEXED`]) from
+//!   dynamic atoms ([`CLASS_DYNAMIC`]). Indexable atoms contain no variables and
+//!   no grounded atoms, so they can be found soundly by descending the trie to a
+//!   query's ground prefix. Dynamic atoms (those with variables or grounded
+//!   atoms) cannot be soundly byte-prefiltered -- a stored rule's variable, or a
+//!   grounded atom's live/custom match, may match where the bytes differ -- so
+//!   they live in a separate subtree that is always enumerated as candidates
+//!   (their count is bounded by program size, not data size);
 //! - the occurrence suffix preserves duplicate atoms despite `PathMap<()>` being
 //!   a set of paths, and has fixed width so a stored path splits unambiguously.
 
 /// Width in bytes of both the namespace and occurrence ids.
 pub const ID_WIDTH: usize = 8;
 
-/// Class byte for fully-ground atoms (trie-indexable by ground prefix).
-pub const CLASS_GROUND: u8 = 0;
-/// Class byte for atoms containing at least one variable (always a candidate).
-pub const CLASS_VAR: u8 = 1;
+/// Class byte for indexable atoms (no variables, no groundeds): byte-prefix
+/// searchable.
+pub const CLASS_INDEXED: u8 = 0;
+/// Class byte for dynamic atoms (containing a variable or a grounded atom):
+/// always a match candidate, never byte-prefiltered.
+pub const CLASS_DYNAMIC: u8 = 1;
 
 /// Root prefix for one logical space (both classes live under it).
 pub fn ns_prefix(namespace: u64) -> [u8; ID_WIDTH] {
@@ -51,11 +55,12 @@ pub fn key(namespace: u64, class: u8, encoded: &[u8], occurrence: u64) -> Vec<u8
     k
 }
 
-/// Choose the class byte for an atom based on whether it contains a variable.
-pub fn class_for(has_variable: bool) -> u8 {
-    if has_variable {
-        CLASS_VAR
+/// Choose the class byte for an atom: dynamic if it contains a variable or a
+/// grounded atom, otherwise indexable.
+pub fn class_for(is_dynamic: bool) -> u8 {
+    if is_dynamic {
+        CLASS_DYNAMIC
     } else {
-        CLASS_GROUND
+        CLASS_INDEXED
     }
 }

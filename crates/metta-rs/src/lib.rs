@@ -8,6 +8,7 @@
 
 pub mod bindings;
 pub mod codec;
+pub mod counters;
 pub mod error;
 pub mod grounded;
 pub mod namespace;

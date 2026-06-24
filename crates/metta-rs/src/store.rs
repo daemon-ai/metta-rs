@@ -2,7 +2,7 @@
 //!
 //! Atoms are stored at namespace/class/occurrence-tagged paths (see
 //! [`crate::namespace`]). Matching is performed at the Hyperon level (see
-//! [`crate::space`]); this layer owns storage, the ground/variable class split
+//! [`crate::space`]); this layer owns storage, the indexed/dynamic class split
 //! that powers the native indexed query, duplicate accounting, and the grounded
 //! registry.
 
@@ -12,10 +12,10 @@ use hyperon_atom::Atom;
 use pathmap::zipper::{ZipperIteration, ZipperMoving};
 use pathmap::PathMap;
 
-use crate::codec::{self, QueryPrefix};
+use crate::codec;
 use crate::error::Result;
 use crate::grounded::GroundedRegistry;
-use crate::namespace::{self, CLASS_GROUND, CLASS_VAR};
+use crate::namespace::{self, CLASS_DYNAMIC, CLASS_INDEXED};
 
 /// Shared backing store for MORK kernel state.
 #[derive(Debug, Default)]
@@ -26,11 +26,24 @@ pub struct MorkStore {
     counts: HashMap<u64, usize>,
 }
 
-/// Whether `atom` contains a variable anywhere (determines its storage class).
-fn contains_variable(atom: &Atom) -> bool {
+/// Whether `atom` is "dynamic": contains a variable or a grounded atom. Dynamic
+/// atoms cannot be soundly byte-prefiltered (a stored variable may unify where
+/// bytes differ; a grounded atom matches by its live/custom logic), so they go
+/// to the always-candidate class.
+fn is_dynamic(atom: &Atom) -> bool {
     match atom {
-        Atom::Variable(_) => true,
-        Atom::Expression(e) => e.children().iter().any(contains_variable),
+        Atom::Variable(_) | Atom::Grounded(_) => true,
+        Atom::Expression(e) => e.children().iter().any(is_dynamic),
+        Atom::Symbol(_) => false,
+    }
+}
+
+/// Whether `atom` contains a grounded atom anywhere (its byte encoding is then
+/// per-instance and cannot be used to locate it for removal).
+fn contains_grounded(atom: &Atom) -> bool {
+    match atom {
+        Atom::Grounded(_) => true,
+        Atom::Expression(e) => e.children().iter().any(contains_grounded),
         _ => false,
     }
 }
@@ -52,7 +65,7 @@ impl MorkStore {
     /// duplicates accumulate exactly like Hyperon's `GroundingSpace`.
     pub fn add(&mut self, namespace: u64, atom: &Atom) -> Result<()> {
         let encoded = codec::encode(atom, &mut self.grounded)?;
-        let class = namespace::class_for(contains_variable(atom));
+        let class = namespace::class_for(is_dynamic(atom));
         let occurrence = self.allocate_occurrence();
         let key = namespace::key(namespace, class, encoded.as_bytes(), occurrence);
         self.trie.insert(key, ());
@@ -63,11 +76,19 @@ impl MorkStore {
     /// Remove one occurrence of `atom` from `namespace`. Returns whether an
     /// occurrence was found and removed.
     pub fn remove(&mut self, namespace: u64, atom: &Atom) -> Result<bool> {
+        // Grounded atoms encode per-instance, so they can't be byte-located;
+        // scan the dynamic class and match by Hyperon equality (live value).
+        if contains_grounded(atom) {
+            return self.remove_dynamic_by_equality(namespace, atom);
+        }
+
+        // Grounded-free atoms (indexed, or variable-only rules) encode
+        // deterministically and can be located by their byte prefix.
         let encoded = match codec::encode_lookup(atom, &self.grounded)? {
             Some(encoded) => encoded,
             None => return Ok(false),
         };
-        let class = namespace::class_for(contains_variable(atom));
+        let class = namespace::class_for(is_dynamic(atom));
         let prefix = namespace::atom_prefix(namespace, class, encoded.as_bytes());
 
         let full_key = {
@@ -84,19 +105,56 @@ impl MorkStore {
         match full_key {
             Some(key) => {
                 self.trie.remove(&key);
-                if let Some(count) = self.counts.get_mut(&namespace) {
-                    *count = count.saturating_sub(1);
-                }
+                self.decrement(namespace);
                 Ok(true)
             }
             None => Ok(false),
         }
     }
 
+    fn remove_dynamic_by_equality(&mut self, namespace: u64, atom: &Atom) -> Result<bool> {
+        let root = namespace::class_prefix(namespace, CLASS_DYNAMIC);
+
+        let hit = {
+            let mut found = None;
+            let mut zipper = self.trie.read_zipper_at_borrowed_path(&root);
+            while zipper.to_next_val() {
+                let suffix = zipper.path();
+                if suffix.len() < namespace::ID_WIDTH {
+                    continue;
+                }
+                let split = suffix.len() - namespace::ID_WIDTH;
+                let decoded = codec::decode(&suffix[..split], &self.grounded)?;
+                if decoded == *atom {
+                    let mut key = root.clone();
+                    key.extend_from_slice(suffix);
+                    found = Some(key);
+                    break;
+                }
+            }
+            found
+        };
+
+        match hit {
+            Some(key) => {
+                self.trie.remove(&key);
+                self.decrement(namespace);
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    fn decrement(&mut self, namespace: u64) {
+        if let Some(count) = self.counts.get_mut(&namespace) {
+            *count = count.saturating_sub(1);
+        }
+    }
+
     /// Decode every atom stored in `namespace` (both classes) with occurrence id.
     pub fn atoms_in(&self, namespace: u64) -> Result<Vec<(Atom, u64)>> {
-        let mut out = self.atoms_under(namespace, CLASS_GROUND, &[])?;
-        out.extend(self.atoms_under(namespace, CLASS_VAR, &[])?);
+        let mut out = self.atoms_under(namespace, CLASS_INDEXED, &[])?;
+        out.extend(self.atoms_under(namespace, CLASS_DYNAMIC, &[])?);
         Ok(out)
     }
 
@@ -132,32 +190,26 @@ impl MorkStore {
     }
 
     /// Sound candidate set for `query` in `namespace`:
-    /// - ground atoms found by descending to the query's ground prefix, plus
-    /// - every variable-bearing atom (a stored rule may unify even where the
-    ///   query is ground, so all must be considered).
+    /// - indexed atoms found by descending to the query's ground prefix, plus
+    /// - every dynamic atom (a variable rule may unify, or a grounded atom may
+    ///   match by its live value, even where the bytes differ).
     ///
     /// The returned vector is a superset of true matches; callers confirm each
     /// candidate with Hyperon's matcher, preserving exact `GroundingSpace`
     /// semantics. Its length is the candidate count.
     pub fn query_candidates(&self, namespace: u64, query: &Atom) -> Result<Vec<(Atom, u64)>> {
-        let mut out = match codec::encode_query_prefix(query, &self.grounded) {
-            // An unregistered grounded in the prefix means no ground fact can
-            // match, but variable-bearing rules still might.
-            QueryPrefix::Absent => Vec::new(),
-            QueryPrefix::Prefix { bytes, .. } => self.atoms_under(namespace, CLASS_GROUND, &bytes)?,
-        };
-        out.extend(self.atoms_under(namespace, CLASS_VAR, &[])?);
+        let prefix = codec::encode_query_prefix(query, &self.grounded);
+        let mut out = self.atoms_under(namespace, CLASS_INDEXED, &prefix.bytes)?;
+        out.extend(self.atoms_under(namespace, CLASS_DYNAMIC, &[])?);
         Ok(out)
     }
 
-    /// Candidate count for `query` (ground subtree hits + all variable atoms),
+    /// Candidate count for `query` (indexed-subtree hits + all dynamic atoms),
     /// used to assert that prefiltering actually prunes.
     pub fn candidate_count(&self, namespace: u64, query: &Atom) -> usize {
-        let ground = match codec::encode_query_prefix(query, &self.grounded) {
-            QueryPrefix::Absent => 0,
-            QueryPrefix::Prefix { bytes, .. } => self.count_under(namespace, CLASS_GROUND, &bytes),
-        };
-        ground + self.count_under(namespace, CLASS_VAR, &[])
+        let prefix = codec::encode_query_prefix(query, &self.grounded);
+        self.count_under(namespace, CLASS_INDEXED, &prefix.bytes)
+            + self.count_under(namespace, CLASS_DYNAMIC, &[])
     }
 
     fn count_under(&self, namespace: u64, class: u8, prefix: &[u8]) -> usize {
@@ -189,6 +241,9 @@ impl MorkStore {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use super::*;
 
     #[test]
@@ -226,39 +281,78 @@ mod tests {
     }
 
     #[test]
-    fn anchored_query_prunes_ground_facts_but_keeps_rules() {
+    fn anchored_query_prunes_indexed_facts_but_keeps_dynamic() {
         let mut store = MorkStore::new();
-        // Many ground facts under one head.
         for i in 0..1000u64 {
             store
                 .add(0, &Atom::expr([Atom::sym("k"), Atom::sym(format!("s{i}"))]))
                 .unwrap();
         }
-        // A couple of variable-bearing rules.
         store
             .add(0, &Atom::expr([Atom::sym("="), Atom::expr([Atom::sym("f"), Atom::var("x")]), Atom::var("x")]))
             .unwrap();
 
-        // Exact-ground anchored query: must visit only a tiny candidate set.
         let query = Atom::expr([Atom::sym("k"), Atom::sym("s0")]);
         let candidates = store.candidate_count(0, &query);
         assert!(candidates < 10, "expected heavy pruning, got {candidates} candidates");
 
-        // The matching fact is among the candidates.
         let found: Vec<_> = store.query_candidates(0, &query).unwrap();
         assert!(found.iter().any(|(a, _)| *a == query));
     }
 
     #[test]
-    fn variable_rule_is_candidate_even_for_unregistered_grounded_query() {
+    fn variable_rule_is_candidate_for_grounded_query() {
         let mut store = MorkStore::new();
-        store
-            .add(0, &Atom::expr([Atom::sym("f"), Atom::var("x")]))
-            .unwrap();
-        // Query with a grounded value never stored: ground branch empty, but the
+        store.add(0, &Atom::expr([Atom::sym("f"), Atom::var("x")])).unwrap();
+        // Query with a grounded value: the ground branch is empty, but the
         // variable rule must still be a candidate.
         let query = Atom::expr([Atom::sym("f"), Atom::value(99i64)]);
         let candidates = store.query_candidates(0, &query).unwrap();
         assert_eq!(candidates.len(), 1);
+    }
+
+    #[test]
+    fn grounded_atoms_have_independent_identity() {
+        let mut store = MorkStore::new();
+        // Two equal-by-value but independent mutable groundeds.
+        let a = Rc::new(RefCell::new(1i64));
+        let b = Rc::new(RefCell::new(1i64));
+        store.add(0, &Atom::expr([Atom::sym("s"), Atom::value(a.clone())])).unwrap();
+        store.add(0, &Atom::expr([Atom::sym("s"), Atom::value(b.clone())])).unwrap();
+        assert_eq!(store.count(0), 2, "equal groundeds must not be deduped");
+
+        // Mutate one instance; the registered clone shares its Rc.
+        *a.borrow_mut() = 99;
+
+        let mut vals: Vec<i64> = store
+            .atoms_in(0)
+            .unwrap()
+            .into_iter()
+            .filter_map(|(atom, _)| match atom {
+                Atom::Expression(e) => e
+                    .children()
+                    .get(1)
+                    .and_then(|c| c.as_gnd::<Rc<RefCell<i64>>>())
+                    .map(|r| *r.borrow()),
+                _ => None,
+            })
+            .collect();
+        vals.sort();
+        assert_eq!(vals, vec![1, 99], "mutating one grounded must not affect the other");
+    }
+
+    #[test]
+    fn removes_grounded_containing_atom_by_equality() {
+        let mut store = MorkStore::new();
+        let atom = Atom::expr([Atom::sym("n"), Atom::value(7i64)]);
+        store.add(0, &atom).unwrap();
+        store.add(0, &atom).unwrap();
+        assert_eq!(store.count(0), 2);
+
+        assert!(store.remove(0, &atom).unwrap());
+        assert_eq!(store.count(0), 1);
+        assert!(store.remove(0, &atom).unwrap());
+        assert_eq!(store.count(0), 0);
+        assert!(!store.remove(0, &atom).unwrap());
     }
 }
