@@ -49,6 +49,69 @@ pub fn encode(atom: &Atom, registry: &mut GroundedRegistry) -> Result<EncodedExp
     Ok(EncodedExpr(out))
 }
 
+/// Encode `atom` as a query pattern and return its bytes together with the
+/// query's distinct variables in **encode order** (pre-order first occurrence).
+///
+/// Grounded atoms in the query are interned in a throwaway [`GroundedRegistry`]
+/// (their per-instance sentinel ids are irrelevant: a grounded query term can
+/// never match an indexed, ground candidate, so the bytes only need to be
+/// well-formed). The returned variable order maps directly onto the `(0, k)`
+/// keys produced by `mork_expr::unify`, so `vars[k]` is the variable bound by
+/// the `k`-th `NewVar` encountered on the query side.
+pub fn encode_query_bytes(atom: &Atom) -> Result<(Vec<u8>, Vec<VariableAtom>)> {
+    let mut out = Vec::new();
+    let mut vars: Vec<VariableAtom> = Vec::new();
+    let mut scratch = GroundedRegistry::new();
+    encode_query_inner(atom, &mut out, &mut vars, &mut scratch)?;
+    Ok((out, vars))
+}
+
+/// Encode a query pattern using `mork_expr`'s variable convention: the `k`-th
+/// distinct variable is a `NewVar`, and every repeat is `VarRef(k)` with a
+/// **0-based** index. This differs from the storage codec ([`encode_insert`]),
+/// which uses 1-based `VarRef`s for its own round-tripping decode. The
+/// distinction matters only here, because these bytes are consumed by
+/// [`mork_expr::unify`] (whose `var_opt` reads `VarRef(i)` as variable index
+/// `i`), whereas stored variable-bearing atoms live in the dynamic class and are
+/// only ever decoded by [`decode`], never unified.
+fn encode_query_inner(
+    atom: &Atom,
+    out: &mut Vec<u8>,
+    vars: &mut Vec<VariableAtom>,
+    registry: &mut GroundedRegistry,
+) -> Result<()> {
+    match atom {
+        Atom::Symbol(s) => write_symbol(out, s.name().as_bytes()),
+        Atom::Variable(v) => {
+            if let Some(pos) = vars.iter().position(|x| x == v) {
+                out.push(item_byte(Tag::VarRef(pos as u8)));
+            } else {
+                if vars.len() >= MAX_TAG_VALUE {
+                    return Err(MorkError::unsupported(format!(
+                        "more than {MAX_TAG_VALUE} distinct variables"
+                    )));
+                }
+                vars.push(v.clone());
+                out.push(item_byte(Tag::NewVar));
+            }
+            Ok(())
+        }
+        Atom::Grounded(_) => {
+            let id = registry.intern(atom);
+            write_grounded(out, id);
+            Ok(())
+        }
+        Atom::Expression(e) => {
+            let children = e.children();
+            write_arity(out, children.len())?;
+            for child in children {
+                encode_query_inner(child, out, vars, registry)?;
+            }
+            Ok(())
+        }
+    }
+}
+
 /// Encode `atom` for lookup only (no registration). Returns `Ok(None)` when the
 /// atom references a grounded value that was never stored, which means no stored
 /// path can match it.

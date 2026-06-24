@@ -204,6 +204,44 @@ impl MorkStore {
         Ok(out)
     }
 
+    /// Like [`Self::query_candidates`], but split by class for native matching:
+    /// indexed candidates are returned as their **raw encoded atom bytes** (the
+    /// occurrence suffix stripped), so the caller can unify them structurally
+    /// without a full decode; dynamic candidates are returned **decoded** (with
+    /// occurrence id) for `match_atoms`.
+    pub fn query_candidates_split(
+        &self,
+        namespace: u64,
+        query: &Atom,
+    ) -> Result<(Vec<Vec<u8>>, Vec<(Atom, u64)>)> {
+        let prefix = codec::encode_query_prefix(query, &self.grounded);
+        let indexed = self.indexed_candidate_bytes(namespace, &prefix.bytes);
+        let dynamic = self.atoms_under(namespace, CLASS_DYNAMIC, &[])?;
+        Ok((indexed, dynamic))
+    }
+
+    /// Raw encoded atom bytes (no decode, occurrence suffix stripped) of indexed
+    /// atoms whose encoding begins with `prefix`.
+    fn indexed_candidate_bytes(&self, namespace: u64, prefix: &[u8]) -> Vec<Vec<u8>> {
+        let mut root = namespace::class_prefix(namespace, CLASS_INDEXED);
+        root.extend_from_slice(prefix);
+
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        let mut zipper = self.trie.read_zipper_at_borrowed_path(&root);
+        while zipper.to_next_val() {
+            let suffix = zipper.path();
+            if suffix.len() < namespace::ID_WIDTH {
+                continue;
+            }
+            let split = suffix.len() - namespace::ID_WIDTH;
+            let mut encoded = Vec::with_capacity(prefix.len() + split);
+            encoded.extend_from_slice(prefix);
+            encoded.extend_from_slice(&suffix[..split]);
+            out.push(encoded);
+        }
+        out
+    }
+
     /// Candidate count for `query` (indexed-subtree hits + all dynamic atoms),
     /// used to assert that prefiltering actually prunes.
     pub fn candidate_count(&self, namespace: u64, query: &Atom) -> usize {

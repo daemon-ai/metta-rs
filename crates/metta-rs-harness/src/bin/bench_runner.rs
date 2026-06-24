@@ -14,7 +14,8 @@ use std::process::{Command, ExitCode};
 use clap::Parser;
 use metta_rs_harness::report::{fit_scaling_exponent, percentile};
 use metta_rs_harness::spacebench::{
-    encoded_path_bytes, loaded_space, measure_load_shaped, time_query, LoadStats, Pattern, Shape,
+    encoded_path_bytes, loaded_space, measure_load_shaped, mork_loaded, time_mork_match, time_query,
+    LoadStats, MatchMode, Pattern, Shape,
 };
 use metta_rs_harness::Backend;
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,12 @@ struct Args {
     /// Internal: measure a single `backend,n,shape` cell and print one JSON line.
     #[arg(long)]
     measure_cell: Option<String>,
+    /// Run the RM native-vs-match_atoms matching microbench.
+    #[arg(long, default_value_t = true)]
+    match_bench: bool,
+    /// Samples per match-bench cell.
+    #[arg(long, default_value_t = 5)]
+    match_repeats: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -154,6 +161,11 @@ fn main() -> ExitCode {
         }
     }
 
+    // --- Matching microbench: native vs match_atoms (RM, prefix_shared) ---
+    if args.match_bench {
+        run_match_bench(&sizes, args.match_repeats);
+    }
+
     // --- Latency matrix (PrefixShared) + gate ---
     println!("\n== latency (prefix_shared) ==");
     println!(
@@ -220,6 +232,57 @@ fn main() -> ExitCode {
         }
         ExitCode::FAILURE
     }
+}
+
+/// RM matching microbench: for each size and selectivity pattern, time the
+/// native byte-unification path against the decode + `match_atoms` path over the
+/// same indexed candidate set. Isolates the per-candidate matching cost (the
+/// win is largest where many indexed candidates are confirmed, e.g. `broad`).
+fn run_match_bench(sizes: &[u64], repeats: usize) {
+    println!("\n== RM match microbench: native vs match_atoms (prefix_shared) ==");
+    println!(
+        "{:<10} {:<10} {:>10} {:>10} {:>9} {:>9}",
+        "pattern", "n", "native_us", "match_us", "speedup", "results"
+    );
+    let repeats = repeats.max(1);
+    for &n in sizes {
+        let space = mork_loaded(n);
+        for pattern in Pattern::all() {
+            let native = sample_match(&space, pattern, MatchMode::Native, repeats);
+            let legacy = sample_match(&space, pattern, MatchMode::MatchAtoms, repeats);
+            let speedup = if native.0 > 0 {
+                legacy.0 as f64 / native.0 as f64
+            } else {
+                0.0
+            };
+            assert_eq!(
+                native.1, legacy.1,
+                "{} n={n}: native produced {} results, match_atoms {}",
+                pattern.id(), native.1, legacy.1
+            );
+            println!(
+                "{:<10} {:<10} {:>10} {:>10} {:>8.2}x {:>9}",
+                pattern.id(), n, native.0, legacy.0, speedup, native.1
+            );
+        }
+    }
+}
+
+/// Median (us, results) of timing `mode` `repeats` times.
+fn sample_match(
+    space: &metta_rs::MorkSpace,
+    pattern: Pattern,
+    mode: MatchMode,
+    repeats: usize,
+) -> (u64, usize) {
+    let mut times = Vec::with_capacity(repeats);
+    let mut results = 0usize;
+    for _ in 0..repeats {
+        let (us, n) = time_mork_match(space, pattern, mode);
+        times.push(us);
+        results = n;
+    }
+    (percentile(&times, 0.50), results)
 }
 
 /// One measured (pattern) latency cell with candidate count; None if the backend

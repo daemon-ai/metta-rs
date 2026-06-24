@@ -7,6 +7,8 @@ use std::cell::Cell;
 thread_local! {
     static QUERIES: Cell<u64> = const { Cell::new(0) };
     static CANDIDATES: Cell<u64> = const { Cell::new(0) };
+    static NATIVE_MATCHED: Cell<u64> = const { Cell::new(0) };
+    static NATIVE_FALLBACK: Cell<u64> = const { Cell::new(0) };
 }
 
 /// A snapshot of the thread-local counters.
@@ -16,12 +18,18 @@ pub struct QueryCounters {
     pub queries: u64,
     /// Total candidate atoms visited (decoded + confirmed) across those queries.
     pub candidates_visited: u64,
+    /// Indexed candidates resolved by the native byte-level matcher.
+    pub native_matched: u64,
+    /// Indexed candidates that fell back to decode + `match_atoms`.
+    pub native_fallback: u64,
 }
 
 /// Reset the thread-local counters to zero.
 pub fn reset() {
     QUERIES.with(|c| c.set(0));
     CANDIDATES.with(|c| c.set(0));
+    NATIVE_MATCHED.with(|c| c.set(0));
+    NATIVE_FALLBACK.with(|c| c.set(0));
 }
 
 /// Read the current thread-local counters.
@@ -29,6 +37,8 @@ pub fn snapshot() -> QueryCounters {
     QueryCounters {
         queries: QUERIES.with(|c| c.get()),
         candidates_visited: CANDIDATES.with(|c| c.get()),
+        native_matched: NATIVE_MATCHED.with(|c| c.get()),
+        native_fallback: NATIVE_FALLBACK.with(|c| c.get()),
     }
 }
 
@@ -36,4 +46,14 @@ pub fn snapshot() -> QueryCounters {
 pub(crate) fn record_query(candidates: u64) {
     QUERIES.with(|c| c.set(c.get().saturating_add(1)));
     CANDIDATES.with(|c| c.set(c.get().saturating_add(candidates)));
+}
+
+/// Record the disposition of one indexed candidate: `true` if it was resolved
+/// natively (match or no-match), `false` if it fell back to `match_atoms`.
+pub(crate) fn record_native(resolved_natively: bool) {
+    if resolved_natively {
+        NATIVE_MATCHED.with(|c| c.set(c.get().saturating_add(1)));
+    } else {
+        NATIVE_FALLBACK.with(|c| c.set(c.get().saturating_add(1)));
+    }
 }

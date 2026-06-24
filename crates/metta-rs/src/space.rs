@@ -16,6 +16,8 @@ use hyperon_atom::{Atom, VariableAtom};
 use hyperon_common::FlexRef;
 use hyperon_space::{complex_query, Space, SpaceCommon, SpaceEvent, SpaceMut, SpaceVisitor};
 
+use crate::grounded::GroundedRegistry;
+use crate::native::{self, NativeOutcome};
 use crate::store::MorkStore;
 
 /// Logical Hyperon space backed by a shared MORK store and one namespace.
@@ -52,28 +54,93 @@ impl MorkSpace {
     }
 
     fn single_query(&self, query: &Atom) -> BindingsSet {
-        // Native indexed query: descend the trie to the query's ground prefix
-        // and confirm only the candidate subtree with Hyperon's matcher.
-        let entries = match self.store.borrow().query_candidates(self.namespace, query) {
-            Ok(entries) => entries,
+        // Native indexed query: descend the trie to the query's ground prefix,
+        // then confirm indexed (ground) candidates by structural byte-unification
+        // and dynamic candidates with Hyperon's matcher.
+        let store = self.store.borrow();
+        let (indexed, dynamic) = match store.query_candidates_split(self.namespace, query) {
+            Ok(split) => split,
             Err(err) => {
                 log::warn!("MorkSpace::single_query: enumeration failed: {err}");
                 return BindingsSet::empty();
             }
         };
 
-        crate::counters::record_query(entries.len() as u64);
+        crate::counters::record_query((indexed.len() + dynamic.len()) as u64);
 
         let query_vars: HashSet<&VariableAtom> =
             query.iter().filter_type::<&VariableAtom>().collect();
 
         let mut result = BindingsSet::empty();
-        for (entry, _occurrence) in &entries {
+
+        // Indexed (fully-ground) candidates: native byte-unification, with a
+        // per-candidate fallback to decode + `match_atoms` if native matching
+        // cannot complete soundly (or the query is not byte-encodable).
+        match crate::codec::encode_query_bytes(query) {
+            Ok((query_bytes, query_var_order)) => {
+                for cand_bytes in &indexed {
+                    match native::native_match(
+                        &query_bytes,
+                        &query_var_order,
+                        cand_bytes,
+                        store.grounded(),
+                    ) {
+                        NativeOutcome::Matched(bindings) => {
+                            crate::counters::record_native(true);
+                            result.push(bindings.narrow_vars(&query_vars));
+                        }
+                        NativeOutcome::NoMatch => {
+                            crate::counters::record_native(true);
+                        }
+                        NativeOutcome::Unsupported => {
+                            crate::counters::record_native(false);
+                            confirm_decoded(
+                                cand_bytes,
+                                query,
+                                &query_vars,
+                                store.grounded(),
+                                &mut result,
+                            );
+                        }
+                    }
+                }
+            }
+            Err(err) => {
+                log::debug!("MorkSpace::single_query: query not encodable ({err}); decoding indexed candidates");
+                for cand_bytes in &indexed {
+                    crate::counters::record_native(false);
+                    confirm_decoded(cand_bytes, query, &query_vars, store.grounded(), &mut result);
+                }
+            }
+        }
+
+        // Dynamic candidates (stored variables or groundeds): always confirmed
+        // by Hyperon's matcher on the decoded atom / live grounded value.
+        for (entry, _occurrence) in &dynamic {
             for bindings in match_atoms(entry, query) {
                 result.push(bindings.narrow_vars(&query_vars));
             }
         }
         result
+    }
+}
+
+/// Decode one indexed candidate's bytes and confirm it with Hyperon's matcher,
+/// pushing any bindings into `result`. Used as the native-path fallback.
+fn confirm_decoded(
+    cand_bytes: &[u8],
+    query: &Atom,
+    query_vars: &HashSet<&VariableAtom>,
+    registry: &GroundedRegistry,
+    result: &mut BindingsSet,
+) {
+    match crate::codec::decode(cand_bytes, registry) {
+        Ok(atom) => {
+            for bindings in match_atoms(&atom, query) {
+                result.push(bindings.narrow_vars(query_vars));
+            }
+        }
+        Err(err) => log::warn!("MorkSpace::single_query: candidate decode failed: {err}"),
     }
 }
 

@@ -12,6 +12,7 @@ pub mod counters;
 pub mod error;
 pub mod grounded;
 pub mod namespace;
+pub mod native;
 pub mod query;
 pub mod reducer;
 pub mod space;

@@ -3,13 +3,16 @@
 //! indexed query scales with stored size for each backend.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Instant;
 
 use hyperon::space::grounding::GroundingSpace;
+use hyperon_atom::matcher::{match_atoms, BindingsSet};
 use hyperon_atom::{Atom, VariableAtom};
 use hyperon_space::{DynSpace, Space, SpaceMut};
-use metta_rs::{MorkSpace, MorkStore};
+use metta_rs::native::{self, NativeOutcome};
+use metta_rs::{codec, MorkSpace, MorkStore};
 use serde::{Deserialize, Serialize};
 
 use crate::backend::Backend;
@@ -113,6 +116,79 @@ pub fn time_query(space: &DynSpace, pattern: Pattern) -> (u64, usize) {
     let start = Instant::now();
     let results = space.borrow().query(&query).into_iter().count();
     (start.elapsed().as_micros() as u64, results)
+}
+
+/// Which matching strategy to time for the MORK store on indexed candidates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchMode {
+    /// Native byte-level unification (the adopted path).
+    Native,
+    /// Decode each candidate to an `Atom` and call `match_atoms` (the prior path).
+    MatchAtoms,
+}
+
+impl MatchMode {
+    pub fn id(&self) -> &'static str {
+        match self {
+            MatchMode::Native => "native",
+            MatchMode::MatchAtoms => "match_atoms",
+        }
+    }
+}
+
+/// Build an RM (`MorkSpace`) loaded with `n` `PrefixShared` facts.
+pub fn mork_loaded(n: u64) -> MorkSpace {
+    let mut space = MorkSpace::standalone();
+    for i in 0..n {
+        space.add(Shape::PrefixShared.fact(i));
+    }
+    space
+}
+
+/// Time matching `pattern` against `space`'s indexed candidates under `mode`,
+/// returning microseconds and the result count. This isolates the *matching*
+/// cost (candidate enumeration + confirmation) for the two strategies, holding
+/// the same candidate set fixed.
+pub fn time_mork_match(space: &MorkSpace, pattern: Pattern, mode: MatchMode) -> (u64, usize) {
+    let query = pattern.query();
+    let namespace = space.namespace();
+    let store_rc = space.store();
+    let store = store_rc.borrow();
+    let query_vars: HashSet<&VariableAtom> = query.iter().filter_type::<&VariableAtom>().collect();
+
+    let start = Instant::now();
+    let count = match mode {
+        MatchMode::Native => {
+            let (indexed, dynamic) = store.query_candidates_split(namespace, &query).unwrap();
+            let mut result = BindingsSet::empty();
+            if let Ok((query_bytes, query_var_order)) = codec::encode_query_bytes(&query) {
+                for cand in &indexed {
+                    if let NativeOutcome::Matched(b) =
+                        native::native_match(&query_bytes, &query_var_order, cand, store.grounded())
+                    {
+                        result.push(b.narrow_vars(&query_vars));
+                    }
+                }
+            }
+            for (atom, _) in &dynamic {
+                for b in match_atoms(atom, &query) {
+                    result.push(b.narrow_vars(&query_vars));
+                }
+            }
+            result.into_iter().count()
+        }
+        MatchMode::MatchAtoms => {
+            let candidates = store.query_candidates(namespace, &query).unwrap();
+            let mut result = BindingsSet::empty();
+            for (atom, _) in &candidates {
+                for b in match_atoms(atom, &query) {
+                    result.push(b.narrow_vars(&query_vars));
+                }
+            }
+            result.into_iter().count()
+        }
+    };
+    (start.elapsed().as_micros() as u64, count)
 }
 
 /// Memory footprint of loading `n` relational facts into a fresh space.

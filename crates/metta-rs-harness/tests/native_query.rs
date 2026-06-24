@@ -81,6 +81,42 @@ fn anchored_query_prunes_and_is_correct() {
     assert_eq!(results, vec!["v0".to_string()]);
 }
 
+/// A query over purely indexed (ground) facts must be resolved by the native
+/// byte-unification path, never falling back to decode + `match_atoms`. This
+/// asserts the adopted path is actually exercised (the proptest in
+/// `metta-rs/tests/native_match_equiv.rs` proves it equals `match_atoms`).
+#[test]
+fn indexed_query_uses_native_path_without_fallback() {
+    metta_rs::counters::reset();
+    let mut space = MorkSpace::standalone();
+    for i in 0..200u64 {
+        space.add(Atom::expr([
+            Atom::sym("edge"),
+            Atom::sym(format!("s{i}")),
+            Atom::sym(format!("v{i}")),
+        ]));
+    }
+
+    let y = VariableAtom::new("y");
+    let query = Atom::expr([Atom::sym("edge"), Atom::sym("s5"), Atom::Variable(y.clone())]);
+    let results: Vec<String> = space
+        .query(&query)
+        .into_iter()
+        .filter_map(|b| b.resolve(&y).map(|a| a.to_string()))
+        .collect();
+    assert_eq!(results, vec!["v5".to_string()]);
+
+    let counters = metta_rs::counters::snapshot();
+    assert!(
+        counters.native_matched >= 1,
+        "native path should resolve indexed candidates: {counters:?}"
+    );
+    assert_eq!(
+        counters.native_fallback, 0,
+        "indexed candidates must not fall back to match_atoms: {counters:?}"
+    );
+}
+
 /// A stored variable rule must be returned as a candidate for a ground query
 /// whose ground prefix it does not share byte-for-byte.
 #[test]
