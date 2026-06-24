@@ -1,42 +1,21 @@
-/// Benchmark and differential configurations from the integration design.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Backend {
-    /// Reference interpreter + GroundingSpace.
-    ReferenceGrounding,
-    /// Reference interpreter + MorkSpace.
-    ReferenceMork,
-    /// Tiered reducer + MorkSpace, compilation disabled.
-    TieredForcedFallback,
-    /// Tiered reducer + MorkSpace, compilation enabled.
-    TieredCompiled,
-    /// Raw MORK kernel operation for diagnostics.
-    RawMorkKernel,
-}
+//! Differential + benchmark harness for the metta-rs backends.
+//!
+//! One runner, one oracle, one record, every backend. Correctness is judged on
+//! normalized [`EvalOutcome`]s compared by [`oracle::compare`]; benchmarks reuse
+//! the same path so a benchmark is also a correctness check. Targets we have not
+//! met yet are expressed as runnable-but-red entries classified against an
+//! `expected_fail` set by [`report`].
 
-/// Minimal run record emitted by the scaffold harness.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunRecord {
-    pub backend: Backend,
-    pub scenario_id: String,
-}
+pub mod backend;
+pub mod counters;
+pub mod corpus;
+pub mod oracle;
+pub mod outcome;
+pub mod report;
+pub mod runner;
+pub mod workload;
 
-/// Return a scaffold run record for a backend/scenario pair.
-pub fn run_placeholder(backend: Backend, scenario_id: impl Into<String>) -> RunRecord {
-    RunRecord {
-        backend,
-        scenario_id: scenario_id.into(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn records_backend_and_scenario() {
-        let record = run_placeholder(Backend::ReferenceGrounding, "smoke");
-
-        assert_eq!(record.backend, Backend::ReferenceGrounding);
-        assert_eq!(record.scenario_id, "smoke");
-    }
-}
+pub use backend::Backend;
+pub use oracle::{compare, Divergence};
+pub use outcome::{EvalOutcome, Metrics, RunRecord};
+pub use runner::{run, Scenario, SourceScenario};

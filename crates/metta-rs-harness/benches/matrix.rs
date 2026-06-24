@@ -1,0 +1,53 @@
+//! Benchmark matrix (criterion). Each group runs through the same harness
+//! `run` path as the correctness suite, so a benchmark is also a correctness
+//! check. Groups cover the design's space-micro, query-scaling, and
+//! reducer-micro axes; list-regression and procedural-memory groups are stubbed
+//! as the standard to fill in.
+//!
+//! Sizes are kept modest here for CI; the `bench_runner` binary drives the full
+//! 10^3..10^7 sweep and emits machine-readable records.
+
+use criterion::{criterion_group, criterion_main, Criterion};
+
+use metta_rs_harness::runner::SourceScenario;
+use metta_rs_harness::workload::{scenario, WorkloadSpec};
+use metta_rs_harness::{run, Backend};
+
+const BACKENDS: [Backend; 2] = [Backend::ReferenceGrounding, Backend::ReferenceMork];
+
+fn space_micro(c: &mut Criterion) {
+    let scn = SourceScenario::new("micro.identity", "(= (id $x) $x)\n!(id A)");
+    let mut group = c.benchmark_group("space_micro");
+    for backend in BACKENDS {
+        group.bench_function(backend.id(), |b| b.iter(|| run(backend, &scn)));
+    }
+    group.finish();
+}
+
+fn query_scaling(c: &mut Criterion) {
+    let mut group = c.benchmark_group("query_scaling");
+    for n in [100u64, 1_000, 10_000] {
+        let scn = scenario(&WorkloadSpec { atom_count: n, seed: 0 });
+        for backend in BACKENDS {
+            group.bench_function(format!("{}/n{n}", backend.id()), |b| {
+                b.iter(|| run(backend, &scn))
+            });
+        }
+    }
+    group.finish();
+}
+
+fn reducer_micro(c: &mut Criterion) {
+    let scn = SourceScenario::new(
+        "reducer.recursion",
+        "(= (count Z) Z)\n(= (count (S $n)) (S (count $n)))\n!(count (S (S (S Z))))",
+    );
+    let mut group = c.benchmark_group("reducer_micro");
+    for backend in BACKENDS {
+        group.bench_function(backend.id(), |b| b.iter(|| run(backend, &scn)));
+    }
+    group.finish();
+}
+
+criterion_group!(benches, space_micro, query_scaling, reducer_micro);
+criterion_main!(benches);

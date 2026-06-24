@@ -8,3 +8,16 @@ repository.workspace = true
 
 [dependencies]
 metta-rs.workspace = true
+hyperon = { workspace = true }
+hyperon-atom = { workspace = true }
+hyperon-space = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+clap = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "matrix"
+harness = false

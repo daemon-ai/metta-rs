@@ -1,0 +1,90 @@
+//! Normalized evaluation outcome and the run record emitted by the harness.
+
+use std::collections::HashMap;
+
+use hyperon_atom::Atom;
+use serde::{Deserialize, Serialize};
+
+use crate::backend::Backend;
+
+/// Canonicalize an atom to a string with variables renamed in first-occurrence
+/// order (`$0`, `$1`, ...), so alpha-equivalent atoms compare equal.
+pub fn canonical_atom(atom: &Atom) -> String {
+    let mut map: HashMap<String, usize> = HashMap::new();
+    let mut next = 0usize;
+    canonical_inner(atom, &mut map, &mut next)
+}
+
+fn canonical_inner(atom: &Atom, map: &mut HashMap<String, usize>, next: &mut usize) -> String {
+    match atom {
+        Atom::Symbol(s) => s.name().to_string(),
+        Atom::Variable(v) => {
+            let idx = *map.entry(v.name()).or_insert_with(|| {
+                let i = *next;
+                *next += 1;
+                i
+            });
+            format!("${idx}")
+        }
+        Atom::Grounded(_) => atom.to_string(),
+        Atom::Expression(e) => {
+            let parts: Vec<String> = e
+                .children()
+                .iter()
+                .map(|c| canonical_inner(c, map, next))
+                .collect();
+            format!("({})", parts.join(" "))
+        }
+    }
+}
+
+/// Normalized result of running a scenario under a backend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvalOutcome {
+    /// Canonicalized result atoms as a sorted multiset (multiplicity preserved).
+    pub results: Vec<String>,
+    /// Error category/message if the run failed, else `None`.
+    pub error: Option<String>,
+}
+
+impl EvalOutcome {
+    pub fn from_results(results: Vec<Vec<Atom>>) -> Self {
+        let mut flat: Vec<String> = results
+            .iter()
+            .flat_map(|group| group.iter().map(canonical_atom))
+            .collect();
+        flat.sort();
+        Self {
+            results: flat,
+            error: None,
+        }
+    }
+
+    pub fn error(message: impl Into<String>) -> Self {
+        Self {
+            results: Vec::new(),
+            error: Some(message.into()),
+        }
+    }
+
+    pub fn result_count(&self) -> usize {
+        self.results.len()
+    }
+}
+
+/// Coarse metrics recorded for every run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Metrics {
+    pub wall_us: u64,
+    pub result_count: usize,
+}
+
+/// One machine-readable record per (backend, scenario) run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunRecord {
+    pub backend: Backend,
+    pub scenario_id: String,
+    pub seed: u64,
+    pub outcome: EvalOutcome,
+    pub metrics: Metrics,
+}

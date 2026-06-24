@@ -84,6 +84,10 @@
                 rustToolchain
                 fenix.packages.${system}.rust-analyzer
                 pkgs.pkg-config
+                # Native build tooling for -sys crates pulled in transitively
+                # (e.g. libz-ng-sys via pathmap's `serialization` feature).
+                pkgs.cmake
+                pkgs.stdenv.cc
               ]
               ++ lib.optionals (lib.hasAttr "cargo-deny" pkgs) [
                 pkgs.cargo-deny

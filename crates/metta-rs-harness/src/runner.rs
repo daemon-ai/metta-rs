@@ -1,0 +1,78 @@
+//! The single runner: execute a scenario under a backend, produce a record.
+
+use std::time::Instant;
+
+use hyperon::metta::text::SExprParser;
+
+use crate::backend::Backend;
+use crate::outcome::{EvalOutcome, Metrics, RunRecord};
+
+/// A unit of evaluable work, reproducible by `id`/`seed`.
+pub trait Scenario {
+    fn id(&self) -> &str;
+    fn seed(&self) -> u64 {
+        0
+    }
+    /// MeTTa source to load and evaluate. `!`-expressions produce results.
+    fn source(&self) -> &str;
+    /// Known result cardinality, when the scenario has ground truth.
+    fn expected_count(&self) -> Option<usize> {
+        None
+    }
+}
+
+/// A scenario built from a fixed MeTTa source string.
+pub struct SourceScenario {
+    pub id: String,
+    pub seed: u64,
+    pub source: String,
+    pub expected_count: Option<usize>,
+}
+
+impl SourceScenario {
+    pub fn new(id: impl Into<String>, source: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            seed: 0,
+            source: source.into(),
+            expected_count: None,
+        }
+    }
+}
+
+impl Scenario for SourceScenario {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn seed(&self) -> u64 {
+        self.seed
+    }
+    fn source(&self) -> &str {
+        &self.source
+    }
+    fn expected_count(&self) -> Option<usize> {
+        self.expected_count
+    }
+}
+
+/// Run `scenario` under `backend` and capture a normalized record.
+pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
+    let metta = backend.build_metta();
+    let start = Instant::now();
+    let outcome = match metta.run(SExprParser::new(scenario.source())) {
+        Ok(results) => EvalOutcome::from_results(results),
+        Err(err) => EvalOutcome::error(err),
+    };
+    let wall_us = start.elapsed().as_micros() as u64;
+    let result_count = outcome.result_count();
+    RunRecord {
+        backend,
+        scenario_id: scenario.id().to_string(),
+        seed: scenario.seed(),
+        outcome,
+        metrics: Metrics {
+            wall_us,
+            result_count,
+        },
+    }
+}

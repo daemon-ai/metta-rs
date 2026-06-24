@@ -11,3 +11,12 @@ default = []
 mork-backend = []
 
 [dependencies]
+hyperon-atom = { workspace = true }
+hyperon-space = { workspace = true }
+hyperon-common = { workspace = true }
+mork-expr = { workspace = true }
+pathmap = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

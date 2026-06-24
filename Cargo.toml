@@ -23,10 +23,19 @@ metta-rs = { path = "crates/metta-rs" }
 # Editable upstreams live under vendor/ as git submodules. They are intentionally
 # path dependencies rather than flake inputs because later integration work
 # refactors these trees directly.
-hyperon = { path = "vendor/hyperon/lib", default-features = false }
+hyperon = { path = "vendor/hyperon/lib", default-features = false, features = ["pkg_mgmt"] }
 hyperon-atom = { path = "vendor/hyperon/hyperon-atom" }
 hyperon-space = { path = "vendor/hyperon/hyperon-space" }
-mork = { path = "vendor/mork/kernel", default-features = false }
+hyperon-common = { path = "vendor/hyperon/hyperon-common" }
+log = "0.4"
+mork = { path = "vendor/mork/kernel" }
 mork-expr = { path = "vendor/mork/expr" }
 mork-interning = { path = "vendor/mork/interning" }
-pathmap = { path = "vendor/PathMap", default-features = false }
+pathmap = { path = "vendor/PathMap", features = ["nightly"] }
+
+# Harness / dev dependencies shared across the new crates.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+criterion = "0.5"
+proptest = "1"

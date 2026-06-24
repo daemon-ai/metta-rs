@@ -1,22 +1,28 @@
 //! Rust integration layer for running MeTTa over MORK.
 //!
-//! This crate starts as scaffold: the public module layout matches the
-//! integration design, while concrete `Space` and reducer implementations land in
-//! later PRs.
+//! `metta-rs` implements a Hyperon `Space`/`SpaceMut` backend ([`MorkSpace`])
+//! whose storage is a MORK `PathMap` trie. Matching reuses Hyperon's own
+//! matcher, so the supported (symbolic + primitive-grounded) subset is
+//! bit-for-bit compatible with `GroundingSpace`. The MORK-native reducer
+//! (Deliverable B) is scaffolded in [`reducer`] and currently deoptimizes.
 
 pub mod bindings;
 pub mod codec;
 pub mod error;
+pub mod grounded;
+pub mod namespace;
 pub mod query;
 pub mod reducer;
 pub mod space;
 pub mod store;
 
+pub use codec::EncodedExpr;
 pub use error::{MorkError, Result};
+pub use grounded::GroundedRegistry;
 pub use space::MorkSpace;
 pub use store::MorkStore;
 
-/// Version of the scaffolded adapter API.
+/// Version of the adapter API.
 pub const ADAPTER_API_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]

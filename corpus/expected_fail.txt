@@ -1,0 +1,8 @@
+# Scenarios whose RG-vs-RM divergence is an accepted, not-yet-met standard.
+# The differential runner treats a divergence here as `xfail`, not a regression.
+# One scenario id per line; `#` starts a comment.
+#
+# The symbolic + primitive-grounded subset is expected to reach parity, so this
+# list is currently empty. Reducer (TM-*), opaque/custom grounded, oversize
+# encodings, persistence, and large-scale benchmark gates are tracked as the
+# standard elsewhere (benches and dedicated tests), not in this RG-vs-RM list.
