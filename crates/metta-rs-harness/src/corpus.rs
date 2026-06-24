@@ -71,6 +71,28 @@ pub fn builtin() -> Vec<SourceScenario> {
             "gnd.value-eq",
             "(= (wrap $x) (wrapped $x))\n!(wrap 42)",
         ),
+        // Conjunctive joins via `match &self (, ...)`: route a multi-pattern
+        // query through the backend space (GroundingSpace vs the native join).
+        SourceScenario::new(
+            "join.grandparent",
+            "(parent a b)\n(parent b c)\n(parent b d)\n\
+             !(match &self (, (parent $x $y) (parent $y $z)) (gp $x $z))",
+        ),
+        SourceScenario::new(
+            "join.triangle",
+            "(e 1 2)\n(e 2 3)\n(e 3 1)\n\
+             !(match &self (, (e $a $b) (e $b $c) (e $c $a)) (tri $a $b $c))",
+        ),
+        SourceScenario::new(
+            "join.star",
+            "(link c x)\n(link c y)\n(link c z)\n\
+             !(match &self (, (link $h $p) (link $h $q)) (pair $p $q))",
+        ),
+        SourceScenario::new(
+            "join.anchored-empty",
+            "(e a b)\n(e b c)\n\
+             !(match &self (, (e a $m) (e $m missing)) (path a $m missing))",
+        ),
     ];
     scenarios.sort_by(|a, b| a.id.cmp(&b.id));
     scenarios

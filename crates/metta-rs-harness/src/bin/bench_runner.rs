@@ -14,8 +14,9 @@ use std::process::{Command, ExitCode};
 use clap::Parser;
 use metta_rs_harness::report::{fit_scaling_exponent, percentile};
 use metta_rs_harness::spacebench::{
-    encoded_path_bytes, loaded_space, measure_load_shaped, mork_loaded, time_mork_match, time_query,
-    LoadStats, MatchMode, Pattern, Shape,
+    encoded_path_bytes, join_chain_grounding, join_chain_mork, join_chain_query, loaded_space,
+    measure_load_shaped, mork_loaded, time_join_grounding, time_join_native, time_join_unordered,
+    time_mork_match, time_query, LoadStats, MatchMode, Pattern, Shape,
 };
 use metta_rs_harness::Backend;
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,21 @@ struct Args {
     /// Samples per match-bench cell.
     #[arg(long, default_value_t = 5)]
     match_repeats: usize,
+    /// Run the 2/3/5-way join microbench (RG vs RM-native vs RM-unordered).
+    #[arg(long, default_value_t = true)]
+    join_bench: bool,
+    /// Comma-separated join degrees (factor counts).
+    #[arg(long, default_value = "2,3,5")]
+    join_degrees: String,
+    /// Stored-fact counts for the join bench. Kept small and separate from
+    /// `--sizes`: the worst-case (reversed) order makes the unordered/RG
+    /// baselines O(N^2) (and ~degree*N^2 for deep chains), so they are
+    /// intractable at the memory-bench scales.
+    #[arg(long, default_value = "200,1000")]
+    join_sizes: String,
+    /// Samples per join-bench cell.
+    #[arg(long, default_value_t = 5)]
+    join_repeats: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -166,6 +182,22 @@ fn main() -> ExitCode {
         run_match_bench(&sizes, args.match_repeats);
     }
 
+    // --- Join microbench: RG vs RM-native vs RM-unordered ---
+    if args.join_bench {
+        let degrees: Vec<usize> = args
+            .join_degrees
+            .split(',')
+            .filter_map(|s| s.trim().parse::<usize>().ok())
+            .filter(|d| *d >= 2)
+            .collect();
+        let join_sizes: Vec<u64> = args
+            .join_sizes
+            .split(',')
+            .filter_map(|s| s.trim().parse::<u64>().ok())
+            .collect();
+        run_join_bench(&join_sizes, &degrees, args.join_repeats);
+    }
+
     // --- Latency matrix (PrefixShared) + gate ---
     println!("\n== latency (prefix_shared) ==");
     println!(
@@ -266,6 +298,97 @@ fn run_match_bench(sizes: &[u64], repeats: usize) {
             );
         }
     }
+}
+
+/// Join microbench: a length-`n` chain relation with a single root anchor, and a
+/// `degree`-factor join written in worst-case (reversed) factor order. Compares
+/// RG (`GroundingSpace`), RM-native (planner-ordered), and RM-unordered
+/// (`complex_query` fold) - isolating the planner's ordering win from the Phase 7
+/// matcher win. All three must agree on the result count (one chain path).
+fn run_join_bench(sizes: &[u64], degrees: &[usize], repeats: usize) {
+    println!("\n== join microbench: RG vs RM-native vs RM-unordered (chain + root anchor) ==");
+    println!(
+        "{:<8} {:>10} {:>10} {:>12} {:>13} {:>10} {:>8}",
+        "degree", "n", "rg_us", "rm_native_us", "rm_unord_us", "speedup", "results"
+    );
+    let repeats = repeats.max(1);
+    for &degree in degrees {
+        let query = join_chain_query(degree);
+        for &n in sizes {
+            let mork = join_chain_mork(n);
+            let grounding = join_chain_grounding(n);
+
+            let rg = median_samples(repeats, || {
+                catch(|| time_join_grounding(&grounding, &query))
+            });
+            let native = median_samples(repeats, || catch(|| time_join_native(&mork, &query)));
+            let unordered =
+                median_samples(repeats, || catch(|| time_join_unordered(&mork, &query)));
+
+            // Result counts must agree wherever a backend did not panic.
+            for (label, cell) in [("RG", &rg), ("RM-native", &native), ("RM-unordered", &unordered)]
+            {
+                if let (Some(c), Some(nc)) = (cell.as_ref().map(|x| x.1), native.as_ref().map(|x| x.1))
+                {
+                    assert_eq!(c, nc, "{label} degree={degree} n={n}: result count mismatch");
+                }
+            }
+
+            let p50 = |cell: &Option<(u64, usize)>| {
+                cell.map(|(us, _)| us.to_string()).unwrap_or_else(|| "PANIC".into())
+            };
+            let speedup = match (unordered.map(|x| x.0), native.map(|x| x.0)) {
+                (Some(u), Some(nn)) if nn > 0 => format!("{:.2}x", u as f64 / nn as f64),
+                _ => "-".into(),
+            };
+            let results = native
+                .map(|x| x.1.to_string())
+                .or_else(|| rg.map(|x| x.1.to_string()))
+                .unwrap_or_else(|| "-".into());
+            println!(
+                "{:<8} {:>10} {:>10} {:>12} {:>13} {:>10} {:>8}",
+                degree, n, p50(&rg), p50(&native), p50(&unordered), speedup, results
+            );
+        }
+    }
+}
+
+/// A single sample slower than this is reported as-is (not repeated), to bound
+/// total bench time on the O(N^2) worst-case baselines.
+const SLOW_SAMPLE_US: u64 = 50_000;
+
+/// Median over up to `repeats` panic-safe samples; None if the first sample
+/// panicked. If the first sample is slow (> [`SLOW_SAMPLE_US`]), it is returned
+/// alone rather than repeated.
+fn median_samples<F>(repeats: usize, mut once: F) -> Option<(u64, usize)>
+where
+    F: FnMut() -> Option<(u64, usize)>,
+{
+    let first = once()?;
+    if first.0 > SLOW_SAMPLE_US {
+        return Some(first);
+    }
+    let mut times = vec![first.0];
+    let mut results = first.1;
+    for _ in 1..repeats {
+        if let Some((us, n)) = once() {
+            times.push(us);
+            results = n;
+        }
+    }
+    Some((percentile(&times, 0.50), results))
+}
+
+/// Run `f` with the panic hook suppressed, converting a panic to `None`.
+fn catch<F>(f: F) -> Option<(u64, usize)>
+where
+    F: FnOnce() -> (u64, usize),
+{
+    let prev = panic::take_hook();
+    panic::set_hook(Box::new(|_| {}));
+    let out = panic::catch_unwind(AssertUnwindSafe(f)).ok();
+    panic::set_hook(prev);
+    out
 }
 
 /// Median (us, results) of timing `mode` `repeats` times.

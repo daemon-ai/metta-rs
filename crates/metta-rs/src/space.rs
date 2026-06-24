@@ -12,13 +12,17 @@ use std::fmt;
 use std::rc::Rc;
 
 use hyperon_atom::matcher::{match_atoms, BindingsSet};
+use hyperon_atom::subexpr::split_expr;
 use hyperon_atom::{Atom, VariableAtom};
 use hyperon_common::FlexRef;
-use hyperon_space::{complex_query, Space, SpaceCommon, SpaceEvent, SpaceMut, SpaceVisitor};
+use hyperon_space::{
+    complex_query, Space, SpaceCommon, SpaceEvent, SpaceMut, SpaceVisitor, COMMA_SYMBOL,
+};
 
 use crate::grounded::GroundedRegistry;
 use crate::native::{self, NativeOutcome};
 use crate::store::MorkStore;
+use crate::{counters, join};
 
 /// Logical Hyperon space backed by a shared MORK store and one namespace.
 #[derive(Clone)]
@@ -51,6 +55,29 @@ impl MorkSpace {
     /// Access the shared store.
     pub fn store(&self) -> Rc<RefCell<MorkStore>> {
         Rc::clone(&self.store)
+    }
+
+    /// Reference conjunctive-query path: Hyperon's `complex_query` fold in the
+    /// original factor order (no selectivity planner). This is the differential
+    /// oracle for [`Self::native_join`] and the "RM-unordered" benchmark config,
+    /// isolating the planner's ordering win from the Phase 7 matcher win.
+    pub fn query_unordered(&self, query: &Atom) -> BindingsSet {
+        complex_query(query, |query| self.single_query(query))
+    }
+
+    /// Native conjunctive join over `factors` (the arguments of a top-level
+    /// `(, ...)`): plan a selectivity-ordered evaluation order, then run the
+    /// same nested-loop/merge as `complex_query` in that order. Result-equivalent
+    /// to `complex_query` (only factor order differs); see [`crate::join`].
+    fn native_join(&self, factors: &[Atom]) -> BindingsSet {
+        let order = {
+            let store = self.store.borrow();
+            join::plan_order(factors, |factor| store.candidate_count(self.namespace, factor))
+        };
+        let (result, max_intermediate) =
+            join::run_join(factors, &order, |factor| self.single_query(factor));
+        counters::record_join(max_intermediate);
+        result
     }
 
     fn single_query(&self, query: &Atom) -> BindingsSet {
@@ -150,6 +177,15 @@ impl Space for MorkSpace {
     }
 
     fn query(&self, query: &Atom) -> BindingsSet {
+        // A top-level conjunction `(, f1 f2 ...)` is run through the native join
+        // planner; every other shape uses `complex_query` (which reduces to a
+        // single `single_query`), preserving exact reference behavior.
+        if let Some((op, args)) = split_expr(query) {
+            if *op == COMMA_SYMBOL {
+                let factors: Vec<Atom> = args.cloned().collect();
+                return self.native_join(&factors);
+            }
+        }
         complex_query(query, |query| self.single_query(query))
     }
 

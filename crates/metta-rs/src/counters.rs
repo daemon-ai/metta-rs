@@ -9,6 +9,8 @@ thread_local! {
     static CANDIDATES: Cell<u64> = const { Cell::new(0) };
     static NATIVE_MATCHED: Cell<u64> = const { Cell::new(0) };
     static NATIVE_FALLBACK: Cell<u64> = const { Cell::new(0) };
+    static JOINS: Cell<u64> = const { Cell::new(0) };
+    static JOIN_MAX_INTERMEDIATE: Cell<u64> = const { Cell::new(0) };
 }
 
 /// A snapshot of the thread-local counters.
@@ -22,6 +24,11 @@ pub struct QueryCounters {
     pub native_matched: u64,
     /// Indexed candidates that fell back to decode + `match_atoms`.
     pub native_fallback: u64,
+    /// Number of native conjunctive joins executed (planner path taken).
+    pub joins: u64,
+    /// Largest intermediate accumulator size seen across those joins (the proof
+    /// that selectivity ordering keeps intermediates small).
+    pub join_max_intermediate: u64,
 }
 
 /// Reset the thread-local counters to zero.
@@ -30,6 +37,8 @@ pub fn reset() {
     CANDIDATES.with(|c| c.set(0));
     NATIVE_MATCHED.with(|c| c.set(0));
     NATIVE_FALLBACK.with(|c| c.set(0));
+    JOINS.with(|c| c.set(0));
+    JOIN_MAX_INTERMEDIATE.with(|c| c.set(0));
 }
 
 /// Read the current thread-local counters.
@@ -39,6 +48,8 @@ pub fn snapshot() -> QueryCounters {
         candidates_visited: CANDIDATES.with(|c| c.get()),
         native_matched: NATIVE_MATCHED.with(|c| c.get()),
         native_fallback: NATIVE_FALLBACK.with(|c| c.get()),
+        joins: JOINS.with(|c| c.get()),
+        join_max_intermediate: JOIN_MAX_INTERMEDIATE.with(|c| c.get()),
     }
 }
 
@@ -56,4 +67,12 @@ pub(crate) fn record_native(resolved_natively: bool) {
     } else {
         NATIVE_FALLBACK.with(|c| c.set(c.get().saturating_add(1)));
     }
+}
+
+/// Record one native conjunctive join with its peak intermediate size.
+pub(crate) fn record_join(max_intermediate: usize) {
+    JOINS.with(|c| c.set(c.get().saturating_add(1)));
+    JOIN_MAX_INTERMEDIATE.with(|c| {
+        c.set(c.get().max(max_intermediate as u64));
+    });
 }

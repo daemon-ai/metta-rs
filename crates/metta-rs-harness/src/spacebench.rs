@@ -191,6 +191,71 @@ pub fn time_mork_match(space: &MorkSpace, pattern: Pattern, mode: MatchMode) -> 
     (start.elapsed().as_micros() as u64, count)
 }
 
+/// Build a length-`n` chain relation `(e sI sI+1)` plus a single `(root s0)`
+/// anchor, in a fresh `MorkSpace`. A chain has exactly one path from the root,
+/// so a `k`-factor join returns exactly one result regardless of `n`.
+pub fn join_chain_mork(n: u64) -> MorkSpace {
+    let mut space = MorkSpace::standalone();
+    load_join_chain(&mut space, n);
+    space
+}
+
+/// Same chain relation in a fresh `GroundingSpace` (the RG baseline).
+pub fn join_chain_grounding(n: u64) -> GroundingSpace {
+    let mut space = GroundingSpace::new();
+    load_join_chain(&mut space, n);
+    space
+}
+
+fn load_join_chain<S: SpaceMut>(space: &mut S, n: u64) {
+    space.add(Atom::expr([Atom::sym("root"), Atom::sym("s0")]));
+    for i in 0..n {
+        space.add(Atom::expr([
+            Atom::sym("e"),
+            Atom::sym(format!("s{i}")),
+            Atom::sym(format!("s{}", i + 1)),
+        ]));
+    }
+}
+
+/// A `degree`-factor conjunction following the chain from the root, written in
+/// **reversed** (worst-case) factor order: the broad edge factors come first and
+/// the selective `root` anchor last, so an unordered left-to-right fold scans
+/// broadly before it constrains. `degree` counts factors (>= 2): `root($v0)`
+/// plus `degree-1` chained edges.
+pub fn join_chain_query(degree: usize) -> Atom {
+    let var = |k: usize| Atom::var(format!("v{k}"));
+    let mut factors: Vec<Atom> = vec![Atom::expr([Atom::sym("root"), var(0)])];
+    for i in 1..degree {
+        factors.push(Atom::expr([Atom::sym("e"), var(i - 1), var(i)]));
+    }
+    factors.reverse();
+    let mut children = vec![Atom::sym(",")];
+    children.extend(factors);
+    Atom::expr(children)
+}
+
+/// Time `MorkSpace::query` (native, planner-ordered join).
+pub fn time_join_native(space: &MorkSpace, query: &Atom) -> (u64, usize) {
+    let start = Instant::now();
+    let count = space.query(query).into_iter().count();
+    (start.elapsed().as_micros() as u64, count)
+}
+
+/// Time `MorkSpace::query_unordered` (complex_query fold, original factor order).
+pub fn time_join_unordered(space: &MorkSpace, query: &Atom) -> (u64, usize) {
+    let start = Instant::now();
+    let count = space.query_unordered(query).into_iter().count();
+    (start.elapsed().as_micros() as u64, count)
+}
+
+/// Time `GroundingSpace::query` (the RG baseline).
+pub fn time_join_grounding(space: &GroundingSpace, query: &Atom) -> (u64, usize) {
+    let start = Instant::now();
+    let count = space.query(query).into_iter().count();
+    (start.elapsed().as_micros() as u64, count)
+}
+
 /// Memory footprint of loading `n` relational facts into a fresh space.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoadStats {

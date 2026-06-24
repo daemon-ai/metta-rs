@@ -11,6 +11,7 @@ pub mod codec;
 pub mod counters;
 pub mod error;
 pub mod grounded;
+pub mod join;
 pub mod namespace;
 pub mod native;
 pub mod query;
