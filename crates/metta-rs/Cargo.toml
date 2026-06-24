@@ -9,12 +9,19 @@ repository.workspace = true
 [features]
 default = []
 mork-backend = []
+# The MORK-native reducer (Deliverable B) compiles MeTTa reduction onto the
+# vendored `mork` kernel's rewrite engine. Pulling the kernel brings its heavy
+# transitive deps (eval/eval-ffi/subprocess) and builds PathMap with
+# jemalloc/arena_compact, so it is gated behind this feature to keep the base
+# adapter build light.
+reducer = ["dep:mork"]
 
 [dependencies]
 hyperon-atom = { workspace = true }
 hyperon-space = { workspace = true }
 hyperon-common = { workspace = true }
 mork-expr = { workspace = true }
+mork = { workspace = true, optional = true }
 pathmap = { workspace = true }
 log = { workspace = true }
 

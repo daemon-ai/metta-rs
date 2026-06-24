@@ -25,6 +25,12 @@ pub use grounded::GroundedRegistry;
 pub use space::MorkSpace;
 pub use store::MorkStore;
 
+/// The vendored MORK kernel, available when the `reducer` feature is enabled.
+/// Deliverable B (the MORK-native reducer) compiles MeTTa reduction onto its
+/// rewrite engine (`Space::metta_calculus` / `transform_multi_multi_io`).
+#[cfg(feature = "reducer")]
+pub use ::mork as kernel;
+
 /// Version of the adapter API.
 pub const ADAPTER_API_VERSION: &str = env!("CARGO_PKG_VERSION");
 

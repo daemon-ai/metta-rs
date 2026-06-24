@@ -54,6 +54,40 @@
         "type": "github"
       }
     },
+    "hyperon-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1770807857,
+        "narHash": "sha256-qTx32OBwtcytMPbPTnhNUD+Eccir3oFQhpjPgyfa5IA=",
+        "owner": "trueagi-io",
+        "repo": "hyperon-experimental",
+        "rev": "3f76dc460da6961f57f69f6c3e550c59c74ada83",
+        "type": "github"
+      },
+      "original": {
+        "owner": "trueagi-io",
+        "repo": "hyperon-experimental",
+        "rev": "3f76dc460da6961f57f69f6c3e550c59c74ada83",
+        "type": "github"
+      }
+    },
+    "mork-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1782251991,
+        "narHash": "sha256-UB9fbHzgCABMnoCtIwMKxhXUDt6p0Q8ngsRlV/y1IKw=",
+        "owner": "trueagi-io",
+        "repo": "MORK",
+        "rev": "1adcd976d128a660e63f3821de3a14a5bf601677",
+        "type": "github"
+      },
+      "original": {
+        "owner": "trueagi-io",
+        "repo": "MORK",
+        "rev": "1adcd976d128a660e63f3821de3a14a5bf601677",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1781577229,
@@ -70,12 +104,32 @@
         "type": "github"
       }
     },
+    "pathmap-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1782254058,
+        "narHash": "sha256-KNPsgP7zSoFR59HlxvNl8un195a1V93pE/LIwo8v11w=",
+        "owner": "Adam-Vandervorst",
+        "repo": "PathMap",
+        "rev": "27d9b093f6a7bc48caf729b41771eef1c8d2cde2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Adam-Vandervorst",
+        "repo": "PathMap",
+        "rev": "27d9b093f6a7bc48caf729b41771eef1c8d2cde2",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "crane": "crane",
         "fenix": "fenix",
         "flake-utils": "flake-utils",
-        "nixpkgs": "nixpkgs"
+        "hyperon-src": "hyperon-src",
+        "mork-src": "mork-src",
+        "nixpkgs": "nixpkgs",
+        "pathmap-src": "pathmap-src"
       }
     },
     "rust-analyzer-src": {
