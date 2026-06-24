@@ -81,6 +81,10 @@ pub struct Metrics {
     pub queries: u64,
     /// Total candidate atoms the prefilter visited across those queries.
     pub candidates_visited: u64,
+    /// Bang expressions evaluated via the tiered reducer (0 for non-TM backends).
+    pub reducer_steps: u64,
+    /// Of those, how many deopted to the reference interpreter (0 for non-TM).
+    pub deopts: u64,
 }
 
 /// One machine-readable record per (backend, scenario) run.

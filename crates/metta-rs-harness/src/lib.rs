@@ -12,6 +12,7 @@ pub mod corpus;
 pub mod meter;
 pub mod oracle;
 pub mod outcome;
+pub mod reducer_drive;
 pub mod report;
 pub mod runner;
 pub mod spacebench;
