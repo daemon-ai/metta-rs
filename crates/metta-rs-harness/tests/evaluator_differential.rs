@@ -90,6 +90,11 @@ fn compiled_reduction_exercised() {
         "sym.map",
         "sym.nondet-descent",
         "sym.cartesian",
+        // Phase 10.3c: call-by-value composition reduces in-MORK too.
+        "sym.compose",
+        "sym.compose-nondet",
+        "sym.eval-under-cons",
+        "sym.compose-nomatch",
     ];
     // Phase 10.3a: multiplicity cases must reduce in-MORK and keep both copies.
     let multiplicity_ids = ["sym.diamond", "sym.dup"];

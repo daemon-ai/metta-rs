@@ -112,6 +112,27 @@ pub fn builtin() -> Vec<SourceScenario> {
             "sym.cartesian",
             "(= (g) A)\n(= (g) B)\n(= (mk) (P (g) (g)))\n!(mk)",
         ),
+        // Call-by-value composition (Phase 10.3c): the argument is itself a
+        // function call, so it must be evaluated before the outer rule applies.
+        SourceScenario::new(
+            "sym.compose",
+            "(= (g $x) (S $x))\n(= (f (S $y)) (got $y))\n!(f (g Z))",
+        ),
+        // Nondeterministic composition: the evaluated argument fans out.
+        SourceScenario::new(
+            "sym.compose-nondet",
+            "(= (g) A)\n(= (g) B)\n(= (h $x) (w $x))\n!(h (g))",
+        ),
+        // Evaluation under a (non-function) constructor.
+        SourceScenario::new(
+            "sym.eval-under-cons",
+            "(= (g) A)\n!(Cons (g) Nil)",
+        ),
+        // Composition where the evaluated argument does not match -> NotReducible.
+        SourceScenario::new(
+            "sym.compose-nomatch",
+            "(= (g) X)\n(= (f (S $y)) ok)\n!(f (g))",
+        ),
         // Grounded primitives: exercises the grounded registry round-trip.
         SourceScenario::new(
             "gnd.value-eq",

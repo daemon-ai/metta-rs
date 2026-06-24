@@ -167,3 +167,68 @@ fn generated_relational_programs_match_rg() {
     );
     assert!(any_in_mork, "expected at least some generated relational programs to reduce in-MORK");
 }
+
+/// Generate a terminating program with **nested composition** (Phase 10.3c):
+/// function calls appear as arguments of other calls, in both rule RHS and the
+/// query, so call-by-value argument evaluation is exercised. Heads `f0..f{k-1}`
+/// over `Nat`; recursion is always on the predecessor `$n` (terminating). The
+/// query nests `f0` applied to another head's call.
+fn generate_composed(rng: &mut Lcg) -> String {
+    let values = ["A", "B"];
+    let k = 2 + rng.below(2); // 2..=3 heads
+    let mut lines = Vec::new();
+    for i in 0..k {
+        for _ in 0..(1 + rng.below(2)) {
+            lines.push(format!("(= (f{i} Z) {})", values[rng.below(values.len())]));
+        }
+        let a = rng.below(k);
+        let b = rng.below(k);
+        // RHS often nests a call as an argument of a constructor or another call.
+        let rhs = match rng.below(4) {
+            0 => format!("(C (f{a} $n))"),
+            1 => format!("(D (f{a} $n) (f{b} $n))"),
+            2 => format!("(f{a} $n)"),
+            _ => values[rng.below(values.len())].to_string(),
+        };
+        lines.push(format!("(= (f{i} (S $n)) {rhs})"));
+    }
+    // Query nests one call inside another's argument position.
+    let depth = 1 + rng.below(2);
+    let inner_head = rng.below(k);
+    lines.push(format!("!(f0 (f{inner_head} {}))", nat(depth)));
+    lines.join("\n")
+}
+
+#[test]
+fn generated_composed_programs_match_rg() {
+    let mut failures = Vec::new();
+    let mut any_in_mork = false;
+
+    for seed in 0..200u64 {
+        let mut rng = Lcg::new(seed ^ 0x2545_F491_4F6C_DD1D);
+        let source = generate_composed(&mut rng);
+        let scenario = SourceScenario::new(format!("gencompose.{seed}"), source.clone());
+
+        let rg = run(Backend::ReferenceGrounding, &scenario);
+        let tmc = run(Backend::TieredCompiled, &scenario);
+
+        if tmc.metrics.deopts == 0 && tmc.metrics.reducer_steps > 0 {
+            any_in_mork = true;
+        }
+
+        let divergences = compare(&rg, &tmc);
+        if !divergences.is_empty() {
+            failures.push(format!(
+                "gencompose.{seed} (RG={:?} vs TM-C={:?}):\n{source}\n  {divergences:?}",
+                rg.outcome.results, tmc.outcome.results
+            ));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "TM-C vs RG divergences on generated composed programs:\n{}",
+        failures.join("\n\n")
+    );
+    assert!(any_in_mork, "expected at least some generated composed programs to reduce in-MORK");
+}
