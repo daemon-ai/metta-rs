@@ -41,20 +41,23 @@ impl Backend {
         matches!(self, Backend::TieredForcedFallback | Backend::TieredCompiled)
     }
 
-    /// Build a fresh `Metta` runner for this backend.
+    /// Build a fresh `Metta` runner for this backend, with corelib/stdlib loaded
+    /// and imported into the top module, so real MeTTa (if/match/let/arithmetic/
+    /// types/state) runs identically except for the top-module Space backend.
     ///
-    /// Note: `new_core` installs the top-module space only; corelib/stdlib are
-    /// not loaded, so both RG and RM share the same minimal environment and pure
-    /// equation reduction is directly comparable.
+    /// RG uses the default `GroundingSpace` top module; RM/TM-*/MK use a
+    /// `MorkSpace` top module (corelib/stdlib remain `GroundingSpace` until the
+    /// SpaceFactory work). User `&self` atoms and `match &self` therefore route
+    /// through the backend's top-module space.
     pub fn build_metta(&self) -> Metta {
         match self {
-            Backend::ReferenceGrounding => Metta::new_core(None, None),
+            Backend::ReferenceGrounding => Metta::new(None),
             Backend::ReferenceMork
             | Backend::TieredForcedFallback
             | Backend::TieredCompiled
             | Backend::RawMorkKernel => {
                 let space: DynSpace = MorkSpace::standalone().into();
-                Metta::new_core(Some(space), None)
+                Metta::new_with_stdlib_loader(None, Some(space), None)
             }
         }
     }

@@ -5,7 +5,38 @@
 //! depending on a loaded stdlib. Scenarios expected to diverge today (the
 //! standard we have not yet met) are listed in `corpus/expected_fail.txt`.
 
+use std::fs;
+use std::path::Path;
+
 use crate::runner::SourceScenario;
+
+/// Default location of the imported Hyperon regression scripts.
+pub const REGRESSIONS_DIR: &str = "corpus/hyperon_regressions";
+
+/// Load every `*.metta` script under `dir` as a scenario (id = `regression.<stem>`).
+/// Returns an empty vector if the directory is missing.
+pub fn regressions(dir: impl AsRef<Path>) -> Vec<SourceScenario> {
+    let mut out = Vec::new();
+    let Ok(entries) = fs::read_dir(dir.as_ref()) else {
+        return out;
+    };
+    let mut paths: Vec<_> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().map_or(false, |ext| ext == "metta"))
+        .collect();
+    paths.sort();
+    for path in paths {
+        if let Ok(source) = fs::read_to_string(&path) {
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("unknown");
+            out.push(SourceScenario::new(format!("regression.{stem}"), source));
+        }
+    }
+    out
+}
 
 /// Return the built-in symbolic-subset scenarios.
 pub fn builtin() -> Vec<SourceScenario> {

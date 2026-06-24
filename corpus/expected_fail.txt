@@ -2,7 +2,19 @@
 # The differential runner treats a divergence here as `xfail`, not a regression.
 # One scenario id per line; `#` starts a comment.
 #
-# The symbolic + primitive-grounded subset is expected to reach parity, so this
-# list is currently empty. Reducer (TM-*), opaque/custom grounded, oversize
-# encodings, persistence, and large-scale benchmark gates are tracked as the
-# standard elsewhere (benches and dedicated tests), not in this RG-vs-RM list.
+# Reducer (TM-*), oversize encodings, persistence, and large-scale benchmark
+# gates are tracked as the standard elsewhere (benches and dedicated tests).
+#
+# Real-corpus (Phase 3) known non-parity, with reasons:
+#
+# Mutable grounded State identity. The GroundedRegistry dedups grounded atoms by
+# value, which collapses independent mutable `State` instances; and custom-match
+# groundeds cannot be soundly byte-prefiltered. Needs the grounded-identity /
+# custom-match design (PR5).
+regression.e3_match_states
+#
+# Module fragments, not standalone programs: both backends error identically on
+# the standalone `import!`, differing only in the backend's Space Display name
+# embedded in the error atom (GroundingSpace-top vs MorkSpace-ns0).
+regression.f1_moduleA
+regression.f1_moduleB

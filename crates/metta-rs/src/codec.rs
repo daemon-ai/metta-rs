@@ -195,7 +195,12 @@ fn decode_inner(
     *pos += 1;
     match byte_item(tag_byte) {
         Tag::NewVar => {
-            let v = VariableAtom::new(format!("v{}", vars.len()));
+            // Freshen every decoded stored variable with a globally-unique id,
+            // exactly as GroundingSpace alpha-renames stored atoms on query.
+            // Without this, distinct decoded atoms (and repeated uses of the same
+            // stored rule across reduction steps) would share variable instances
+            // (`v0`, id 0), causing variable capture and lost reductions.
+            let v = VariableAtom::new(format!("v{}", vars.len())).make_unique();
             vars.push(v.clone());
             Ok(Atom::Variable(v))
         }

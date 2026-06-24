@@ -1,11 +1,23 @@
 //! The single runner: execute a scenario under a backend, produce a record.
 
+use std::panic::{self, AssertUnwindSafe};
 use std::time::Instant;
 
 use hyperon::metta::text::SExprParser;
 
 use crate::backend::Backend;
 use crate::outcome::{EvalOutcome, Metrics, RunRecord};
+
+/// Extract a human-readable message from a panic payload.
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "unknown panic".to_string()
+    }
+}
 
 /// A unit of evaluable work, reproducible by `id`/`seed`.
 pub trait Scenario {
@@ -56,13 +68,21 @@ impl Scenario for SourceScenario {
 }
 
 /// Run `scenario` under `backend` and capture a normalized record.
+///
+/// The evaluation is panic-safe: a backend panic (e.g. the known GroundingSpace
+/// `AtomIndex` panic on certain broad queries) is captured as an error outcome
+/// rather than aborting the run. The `Metta` runner is created inside the
+/// guarded closure, so a panic drops it and cannot contaminate later runs.
 pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
-    let metta = backend.build_metta();
     let start = Instant::now();
-    let outcome = match metta.run(SExprParser::new(scenario.source())) {
-        Ok(results) => EvalOutcome::from_results(results),
-        Err(err) => EvalOutcome::error(err),
-    };
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+        let metta = backend.build_metta();
+        match metta.run(SExprParser::new(scenario.source())) {
+            Ok(results) => EvalOutcome::from_results(results),
+            Err(err) => EvalOutcome::error(err),
+        }
+    }))
+    .unwrap_or_else(|payload| EvalOutcome::error(format!("panic: {}", panic_message(payload))));
     let wall_us = start.elapsed().as_micros() as u64;
     let result_count = outcome.result_count();
     RunRecord {
