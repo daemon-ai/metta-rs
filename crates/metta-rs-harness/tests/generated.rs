@@ -232,3 +232,47 @@ fn generated_composed_programs_match_rg() {
     );
     assert!(any_in_mork, "expected at least some generated composed programs to reduce in-MORK");
 }
+
+/// A random arithmetic expression over `+`/`-`/`*` and small integer literals
+/// (Phase 10.4): exercises pure grounded host-calls composed by call-by-value.
+fn gen_arith(rng: &mut Lcg, depth: usize) -> String {
+    if depth == 0 || rng.below(3) == 0 {
+        return rng.below(5).to_string();
+    }
+    let op = ["+", "-", "*"][rng.below(3)];
+    format!("({op} {} {})", gen_arith(rng, depth - 1), gen_arith(rng, depth - 1))
+}
+
+#[test]
+fn generated_arithmetic_matches_rg() {
+    let mut failures = Vec::new();
+    let mut any_in_mork = false;
+
+    for seed in 0..200u64 {
+        let mut rng = Lcg::new(seed ^ 0x94D0_49BB_1331_11EB);
+        let source = format!("!{}", gen_arith(&mut rng, 3));
+        let scenario = SourceScenario::new(format!("genarith.{seed}"), source.clone());
+
+        let rg = run(Backend::ReferenceGrounding, &scenario);
+        let tmc = run(Backend::TieredCompiled, &scenario);
+
+        if tmc.metrics.deopts == 0 && tmc.metrics.reducer_steps > 0 {
+            any_in_mork = true;
+        }
+
+        let divergences = compare(&rg, &tmc);
+        if !divergences.is_empty() {
+            failures.push(format!(
+                "genarith.{seed} (RG={:?} vs TM-C={:?}):\n{source}\n  {divergences:?}",
+                rg.outcome.results, tmc.outcome.results
+            ));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "TM-C vs RG divergences on generated arithmetic:\n{}",
+        failures.join("\n\n")
+    );
+    assert!(any_in_mork, "expected some generated arithmetic to reduce in-MORK");
+}

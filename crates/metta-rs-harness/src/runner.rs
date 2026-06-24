@@ -9,7 +9,6 @@ use hyperon::metta::text::SExprParser;
 use hyperon_atom::Atom;
 #[cfg(feature = "reducer")]
 use hyperon_atom::VariableAtom;
-#[cfg(feature = "reducer")]
 use hyperon_space::Space;
 use hyperon_space::SpaceMut;
 
@@ -94,7 +93,7 @@ pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
     let start = Instant::now();
     let (outcome, reducer_stats) = panic::catch_unwind(AssertUnwindSafe(|| {
         let metta = backend.build_metta();
-        if backend.uses_reducer() {
+        let (mut outcome, stats) = if backend.uses_reducer() {
             evaluate_via_reducer(&metta, scenario.source(), backend)
         } else {
             let outcome = match metta.run(SExprParser::new(scenario.source())) {
@@ -102,7 +101,10 @@ pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
                 Err(err) => EvalOutcome::error(err),
             };
             (outcome, ReducerStats::default())
-        }
+        };
+        // Capture the top-module space (defs + committed effects) for effect parity.
+        outcome.space_atoms = capture_space_atoms(&metta);
+        (outcome, stats)
     }))
     .unwrap_or_else(|payload| {
         (
@@ -127,6 +129,19 @@ pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
             deopts: reducer_stats.deopts,
         },
     }
+}
+
+/// Canonical sorted multiset of the top-module space's atoms (loaded defs plus
+/// any committed effects), for effect/exactly-once parity across backends.
+fn capture_space_atoms(metta: &Metta) -> Vec<String> {
+    use std::borrow::Cow;
+    let space = metta.module_space(ModId::TOP);
+    let mut atoms: Vec<String> = Vec::new();
+    let _ = space
+        .borrow()
+        .visit(&mut |atom: Cow<Atom>| atoms.push(crate::outcome::canonical_atom(&atom)));
+    atoms.sort();
+    atoms
 }
 
 /// Tiered-backend evaluation: load the scenario's definitions into the module
@@ -197,7 +212,10 @@ fn build_tiered<'a>(metta: &'a Metta, compile_enabled: bool, atoms: &[Atom]) -> 
     // compile - deopt to the reference instead. The user defs are not added to
     // the module space until after this call, so a non-empty query here means
     // stdlib already defines that head.
-    if equations.is_empty() || stdlib_defines_any_head(metta, &equations) {
+    // A program with no equations can still reduce grounded bangs in-MORK via
+    // the host-call bridge (e.g. `!(+ 1 2)`, `!(add-atom &self X)`), so compile
+    // even when `equations` is empty. Only a stdlib head collision deopts.
+    if stdlib_defines_any_head(metta, &equations) {
         return TieredReducer::new(metta, true);
     }
     TieredReducer::with_compiled(metta, &equations)

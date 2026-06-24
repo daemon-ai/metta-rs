@@ -95,6 +95,12 @@ fn compiled_reduction_exercised() {
         "sym.compose-nondet",
         "sym.eval-under-cons",
         "sym.compose-nomatch",
+        // Phase 10.4: grounded host-calls (pure) and deferred effects reduce in-MORK.
+        "gnd.inc",
+        "gnd.sum-list",
+        "gnd.cmp",
+        "eff.assert",
+        "eff.remove",
     ];
     // Phase 10.3a: multiplicity cases must reduce in-MORK and keep both copies.
     let multiplicity_ids = ["sym.diamond", "sym.dup"];

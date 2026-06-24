@@ -45,6 +45,10 @@ pub struct EvalOutcome {
     pub results: Vec<String>,
     /// Error category/message if the run failed, else `None`.
     pub error: Option<String>,
+    /// Canonicalized sorted multiset of the top-module space's atoms after the
+    /// run (defs + committed effects), for effect/exactly-once parity (10.4).
+    #[serde(default)]
+    pub space_atoms: Vec<String>,
 }
 
 impl EvalOutcome {
@@ -57,6 +61,7 @@ impl EvalOutcome {
         Self {
             results: flat,
             error: None,
+            space_atoms: Vec::new(),
         }
     }
 
@@ -64,6 +69,7 @@ impl EvalOutcome {
         Self {
             results: Vec::new(),
             error: Some(message.into()),
+            space_atoms: Vec::new(),
         }
     }
 

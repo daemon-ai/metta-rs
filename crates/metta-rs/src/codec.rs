@@ -111,7 +111,9 @@ fn encode_query_inner(
             Ok(())
         }
         Atom::Grounded(_) => {
-            let id = registry.intern(atom);
+            // Dedupe: equal grounded values must share an id so they encode to
+            // identical bytes for the kernel's byte-level joins/matches.
+            let id = registry.intern_dedup(atom);
             write_grounded(out, id);
             Ok(())
         }

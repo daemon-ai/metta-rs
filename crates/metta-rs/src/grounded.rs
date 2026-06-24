@@ -37,6 +37,22 @@ impl GroundedRegistry {
         id
     }
 
+    /// Register `atom`, reusing an existing equal-by-value entry's id if present.
+    ///
+    /// Used by the reducer/query encoder ([`crate::codec::encode_zero_based_into`]),
+    /// where equal grounded values (numbers, pure ops, the same `&self` space)
+    /// must encode to **identical bytes** so the kernel's byte-level joins and
+    /// matches treat them as equal -- e.g. the same op literal appearing in two
+    /// factors of one rule. The store encoder keeps the non-deduping [`Self::intern`]
+    /// to preserve per-occurrence identity of mutable groundeds (`State`), which
+    /// the reducer never mutates in-MORK (those ops deopt).
+    pub fn intern_dedup(&mut self, atom: &Atom) -> u32 {
+        if let Some(pos) = self.entries.iter().position(|e| e == atom) {
+            return pos as u32;
+        }
+        self.intern(atom)
+    }
+
     /// Recover the grounded atom registered under `id`.
     pub fn get(&self, id: u32) -> Option<&Atom> {
         self.entries.get(id as usize)

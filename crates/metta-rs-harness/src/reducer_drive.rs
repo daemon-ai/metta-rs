@@ -16,7 +16,84 @@ use metta_rs::reducer::{
     Budget, DeoptReason, EvalStep, EvaluationContext, MeTTaReducer, MorkReducer,
 };
 #[cfg(feature = "reducer")]
+use hyperon::metta::runner::modules::ModId;
+#[cfg(feature = "reducer")]
+use hyperon::metta::UNIT_ATOM;
+#[cfg(feature = "reducer")]
+use hyperon_space::{DynSpace, SpaceMut};
+#[cfg(feature = "reducer")]
 use metta_rs::compile::{MorkProgram, ReduceOutcome};
+#[cfg(feature = "reducer")]
+use metta_rs::reducer::{HostCall, HostOutcome, SpaceOp};
+
+/// The host policy for in-MORK grounded ops (Phase 10.4): execute pure ops
+/// (arithmetic/comparison/bool) directly, defer `add-atom`/`remove-atom` on
+/// `&self` as a `SpaceDelta`, and deopt everything else (space queries, IO,
+/// unknown groundeds) so their effects only ever happen once, in the reference.
+#[cfg(feature = "reducer")]
+struct StdHost {
+    space: DynSpace,
+}
+
+#[cfg(feature = "reducer")]
+impl HostCall for StdHost {
+    fn call(&self, op: &Atom, args: &[Atom]) -> HostOutcome {
+        // Effectful space writes targeting `&self` -> deferred delta + unit.
+        let name = op.to_string();
+        if (name == "add-atom" || name == "remove-atom") && targets_self(args, &self.space) {
+            let atom = args[1].clone();
+            let space_op = if name == "add-atom" {
+                SpaceOp::Add(atom)
+            } else {
+                SpaceOp::Remove(atom)
+            };
+            return HostOutcome::Effect { delta: vec![space_op], result: vec![UNIT_ATOM] };
+        }
+        // Pure ops (side-effect-free, over Number/Bool): execute in-MORK.
+        if is_pure_op(op) {
+            if let Atom::Grounded(g) = op {
+                if let Some(exec) = g.as_grounded().as_execute() {
+                    return match exec.execute(args) {
+                        Ok(results) => HostOutcome::Pure(results),
+                        Err(hyperon_atom::ExecError::NoReduce)
+                        | Err(hyperon_atom::ExecError::IncorrectArgument) => HostOutcome::NoReduce,
+                        Err(hyperon_atom::ExecError::Runtime(_)) => HostOutcome::Deopt,
+                    };
+                }
+            }
+        }
+        HostOutcome::Deopt
+    }
+}
+
+/// Whether `args` is `(<space> <atom>)` with a space first argument. The only
+/// `DynSpace` literal that reaches a grounded op during in-MORK reduction is
+/// `&self` (spaces produced by ops -- `new-space` etc. -- deopt before this), so
+/// a `DynSpace` first arg is the module space; the delta is committed there. A
+/// space-identity mismatch (`&self` may be the inner space while the module
+/// space is its `ModuleSpace` wrapper) is thus avoided.
+#[cfg(feature = "reducer")]
+fn targets_self(args: &[Atom], _space: &DynSpace) -> bool {
+    args.len() == 2 && args.first().and_then(Atom::as_gnd::<DynSpace>).is_some()
+}
+
+/// Whether `op` is a pure grounded op: its type is `(-> T1..Tn)` over only
+/// `Number`/`Bool`. Side-effect-free and space-independent, so safe to execute
+/// in-MORK and to re-execute across a deopt.
+#[cfg(feature = "reducer")]
+fn is_pure_op(op: &Atom) -> bool {
+    if let Atom::Grounded(g) = op {
+        if let Atom::Expression(e) = g.as_grounded().type_() {
+            let cs = e.children();
+            if cs.len() >= 2 && matches!(&cs[0], Atom::Symbol(s) if s.name() == "->") {
+                return cs[1..]
+                    .iter()
+                    .all(|a| matches!(a, Atom::Symbol(s) if matches!(s.name(), "Number" | "Bool")));
+            }
+        }
+    }
+    false
+}
 
 /// The canonical reference path: evaluate one expression via the Hyperon
 /// interpreter, reproducing `Metta::run`'s per-bang semantics.
@@ -87,8 +164,27 @@ impl<'a> TieredReducer<'a> {
                 max_results: usize::MAX,
                 deadline: None,
             };
-            match program.reduce(&expr, &budget) {
-                ReduceOutcome::Reduced(results) => {
+            let host = StdHost {
+                space: self.reference.metta.module_space(ModId::TOP),
+            };
+            match program.reduce(&expr, &budget, &host) {
+                ReduceOutcome::Reduced { results, delta } => {
+                    // Commit deferred space mutations atomically (post-extraction);
+                    // a deopt above would have left the live space untouched.
+                    if !delta.is_empty() {
+                        let space = self.reference.metta.module_space(ModId::TOP);
+                        let mut space = space.borrow_mut();
+                        for op in delta {
+                            match op {
+                                SpaceOp::Add(atom) => {
+                                    space.add(atom);
+                                }
+                                SpaceOp::Remove(atom) => {
+                                    space.remove(&atom);
+                                }
+                            }
+                        }
+                    }
                     return BangOutcome { results: Ok(results), deopted: false };
                 }
                 ReduceOutcome::Deopt(_) => {} // fall through to the reference path

@@ -33,6 +33,8 @@
 //! every `(result input P A)` (distinct `P` -> multiplicity). Deopts: grounded
 //! *execution* (10.4), oversize, budget. Only built with the `reducer` feature.
 
+use std::collections::HashSet;
+
 use hyperon_atom::matcher::match_atoms;
 use hyperon_atom::{Atom, VariableAtom};
 use mork_expr::{byte_item, item_byte, Tag};
@@ -40,7 +42,7 @@ use mork_expr::{byte_item, item_byte, Tag};
 use crate::codec;
 use crate::grounded::GroundedRegistry;
 use crate::kernel_adapter::{exec, expr, new_var, symbol, var_ref, KernelSpace, MAX_TAG_VALUE};
-use crate::reducer::{Budget, DeoptReason};
+use crate::reducer::{Budget, DeoptReason, HostCall, HostOutcome, SpaceOp};
 
 /// Reserved provenance leaf for a value (symbol/grounded) evaluating to itself.
 const PROV_LEAF: &str = "pl";
@@ -48,8 +50,9 @@ const PROV_LEAF: &str = "pl";
 /// Outcome of attempting a compiled reduction.
 #[derive(Debug)]
 pub enum ReduceOutcome {
-    /// Reduced in the kernel to this result multiset.
-    Reduced(Vec<Atom>),
+    /// Reduced in the kernel to this result multiset, with deferred space
+    /// mutations to commit atomically (empty for pure reductions).
+    Reduced { results: Vec<Atom>, delta: Vec<SpaceOp> },
     /// Not handled by the compiled path; the caller must use the reference.
     Deopt(DeoptReason),
 }
@@ -74,24 +77,20 @@ impl MorkProgram {
     /// Compile equations `(lhs, rhs)`. Always succeeds; an unsupported program
     /// is recorded so `reduce` deopts.
     pub fn compile(equations: &[(Atom, Atom)]) -> Self {
-        let pure = equations
-            .iter()
-            .all(|(lhs, rhs)| !has_executable_grounded(lhs) && !has_executable_grounded(rhs));
-
+        // Grounded ops are no longer rejected at compile time: they are handled
+        // at the grounded redex via the host policy during `reduce` (Phase 10.4).
         let mut registry = GroundedRegistry::new();
         let mut rule_facts = Vec::new();
         let mut max_rule_arity = 0usize;
-        let mut supported = pure;
+        let mut supported = true;
 
-        if supported {
-            for (i, (lhs, rhs)) in equations.iter().enumerate() {
-                max_rule_arity = max_rule_arity.max(max_expr_arity(lhs)).max(max_expr_arity(rhs));
-                match compile_apply_rule(i, lhs, rhs, &mut registry) {
-                    Ok(mut facts) => rule_facts.append(&mut facts),
-                    Err(_) => {
-                        supported = false;
-                        break;
-                    }
+        for (i, (lhs, rhs)) in equations.iter().enumerate() {
+            max_rule_arity = max_rule_arity.max(max_expr_arity(lhs)).max(max_expr_arity(rhs));
+            match compile_apply_rule(i, lhs, rhs, &mut registry) {
+                Ok(mut facts) => rule_facts.append(&mut facts),
+                Err(_) => {
+                    supported = false;
+                    break;
                 }
             }
         }
@@ -107,13 +106,11 @@ impl MorkProgram {
     }
 
     /// Reduce `expr_atom` in the kernel, or deopt. `budget.max_steps` caps the
-    /// total `metta_calculus` steps before giving up (deopt).
-    pub fn reduce(&self, expr_atom: &Atom, budget: &Budget) -> ReduceOutcome {
+    /// total `metta_calculus` steps before giving up (deopt). `host` decides how
+    /// grounded ops are handled (pure execution, deferred effects, or deopt).
+    pub fn reduce(&self, expr_atom: &Atom, budget: &Budget, host: &dyn HostCall) -> ReduceOutcome {
         if !self.supported {
             return ReduceOutcome::Deopt(DeoptReason::NotCompiledYet);
-        }
-        if has_executable_grounded(expr_atom) {
-            return ReduceOutcome::Deopt(DeoptReason::GroundedExecution);
         }
 
         // Encode the (ground) query into a clone of the rule registry.
@@ -154,41 +151,31 @@ impl MorkProgram {
         kernel.insert_encoded(&expr(&[&symbol("goal"), &seed_bytes]));
 
         let chunk = ((self.rule_facts.len() + k) as u64 * 4 + 64).max(64);
-        if let Some(d) = self.pump(&mut kernel, chunk, budget, &registry) {
-            return d;
-        }
-        self.extract(&kernel, &seed_bytes, expr_atom, &registry)
-    }
-
-    /// Pump to a fixpoint over the non-`exec` fact set, injecting leaf and
-    /// NotReducible results from Rust between rounds. `Some(Deopt)` on budget
-    /// overrun, else `None`.
-    fn pump(
-        &self,
-        kernel: &mut KernelSpace,
-        chunk: u64,
-        budget: &Budget,
-        registry: &GroundedRegistry,
-    ) -> Option<ReduceOutcome> {
+        let mut delta: Vec<SpaceOp> = Vec::new();
+        let mut processed: HashSet<Vec<u8>> = HashSet::new();
         let mut total = 0u64;
         loop {
-            let before = fact_count(kernel);
-            self.inject(kernel, registry);
-            kernel.run(&Budget {
-                max_steps: chunk,
-                max_results: usize::MAX,
-                deadline: None,
-            });
+            let before = fact_count(&kernel);
+            if let Err(reason) =
+                self.inject(&mut kernel, host, &mut registry, &mut delta, &mut processed)
+            {
+                return ReduceOutcome::Deopt(reason);
+            }
+            kernel.run(&Budget { max_steps: chunk, max_results: usize::MAX, deadline: None });
             total += chunk;
-            let after = fact_count(kernel);
+            let after = fact_count(&kernel);
             if after == before {
-                return None;
+                break;
             }
             if total > budget.max_steps {
-                return Some(ReduceOutcome::Deopt(DeoptReason::Unsupported(
+                return ReduceOutcome::Deopt(DeoptReason::Unsupported(
                     "reduction budget exceeded".into(),
-                )));
+                ));
             }
+        }
+        match self.extract(&kernel, &seed_bytes, expr_atom, &registry) {
+            Ok(results) => ReduceOutcome::Reduced { results, delta },
+            Err(reason) => ReduceOutcome::Deopt(reason),
         }
     }
 
@@ -200,7 +187,18 @@ impl MorkProgram {
     ///
     /// All inserts reuse stored byte-spans (never re-encode), so grounded values
     /// keep their interned identity.
-    fn inject(&self, kernel: &mut KernelSpace, registry: &GroundedRegistry) {
+    /// `Err(reason)` deopts the whole reduction (e.g. an unsupported grounded
+    /// op); `Ok(())` continues. Grounded redexes are dispatched to `host`
+    /// exactly once each (tracked in `processed`); pure results are injected,
+    /// effectful ones append to `delta`.
+    fn inject(
+        &self,
+        kernel: &mut KernelSpace,
+        host: &dyn HostCall,
+        registry: &mut GroundedRegistry,
+        delta: &mut Vec<SpaceOp>,
+        processed: &mut HashSet<Vec<u8>>,
+    ) -> Result<(), DeoptReason> {
         let goal_pfx = goal_prefix();
         let redex_pfx = redex_prefix();
         let paths = kernel.paths();
@@ -216,22 +214,44 @@ impl MorkProgram {
                 if matches!(s_bytes.first().map(|b| byte_item(*b)), Some(Tag::SymbolSize(_))) {
                     to_insert.push(expr(&[&redex_sym, s_bytes, s_bytes, &leaf]));
                 }
-            } else if let Some(rest) = path.strip_prefix(redex_pfx.as_slice()) {
-                // rest = G ++ T ++ P
-                let Some(glen) = span_len(rest, 0) else { continue };
-                let Some(tlen) = span_len(rest, glen) else { continue };
-                let g_bytes = &rest[..glen];
-                let t_bytes = &rest[glen..glen + tlen];
-                let p_bytes = &rest[glen + tlen..];
-                let Ok(t) = codec::decode(t_bytes, registry) else { continue };
-                if !self.reducible(&t) {
-                    to_insert.push(expr(&[&result_sym, g_bytes, p_bytes, t_bytes]));
+                continue;
+            }
+            let Some(rest) = path.strip_prefix(redex_pfx.as_slice()) else { continue };
+            // rest = G ++ T ++ P
+            let Some(glen) = span_len(rest, 0) else { continue };
+            let Some(tlen) = span_len(rest, glen) else { continue };
+            let g_bytes = &rest[..glen];
+            let t_bytes = &rest[glen..glen + tlen];
+            let p_bytes = &rest[glen + tlen..];
+            let Ok(t) = codec::decode(t_bytes, registry) else { continue };
+
+            // A grounded application is a host-call site.
+            if let Some((op, args)) = grounded_app(&t) {
+                if processed.contains(path) {
+                    continue;
                 }
+                match host.call(op, args) {
+                    HostOutcome::Deopt => return Err(DeoptReason::GroundedExecution),
+                    HostOutcome::NoReduce => {
+                        to_insert.push(expr(&[&result_sym, g_bytes, p_bytes, t_bytes]));
+                    }
+                    HostOutcome::Pure(ws) => {
+                        encode_host_results(&ws, g_bytes, p_bytes, registry, &mut to_insert)?;
+                    }
+                    HostOutcome::Effect { delta: ops, result: ws } => {
+                        encode_host_results(&ws, g_bytes, p_bytes, registry, &mut to_insert)?;
+                        delta.extend(ops);
+                    }
+                }
+                processed.insert(path.clone());
+            } else if !self.reducible(&t) {
+                to_insert.push(expr(&[&result_sym, g_bytes, p_bytes, t_bytes]));
             }
         }
         for fact in to_insert {
             kernel.insert_encoded(&fact);
         }
+        Ok(())
     }
 
     /// Extract every `(result input P A)` answer (distinct `P` -> multiplicity).
@@ -242,7 +262,7 @@ impl MorkProgram {
         seed_bytes: &[u8],
         input: &Atom,
         registry: &GroundedRegistry,
-    ) -> ReduceOutcome {
+    ) -> Result<Vec<Atom>, DeoptReason> {
         let mut subj_pfx = result_prefix();
         subj_pfx.extend_from_slice(seed_bytes);
         let mut results = Vec::new();
@@ -252,17 +272,17 @@ impl MorkProgram {
             };
             // rest = P ++ A; skip the provenance, decode the answer.
             let Some(plen) = span_len(rest, 0) else {
-                return ReduceOutcome::Deopt(DeoptReason::Unsupported("bad provenance span".into()));
+                return Err(DeoptReason::Unsupported("bad provenance span".into()));
             };
             let Ok(answer) = codec::decode(&rest[plen..], registry) else {
-                return ReduceOutcome::Deopt(DeoptReason::Unsupported("decode failed".into()));
+                return Err(DeoptReason::Unsupported("decode failed".into()));
             };
             results.push(answer);
         }
         if results.is_empty() {
             results.push(input.clone());
         }
-        ReduceOutcome::Reduced(results)
+        Ok(results)
     }
 
     /// Whether `e` matches some rule LHS (is a redex).
@@ -401,6 +421,55 @@ fn prov_apply(rid: &str, p: &Atom, q: &Atom) -> Atom {
     Atom::expr([Atom::sym("pc"), Atom::sym(rid), p.clone(), q.clone()])
 }
 
+/// If `atom` is `(op a1..an)` with `op` an executable grounded atom, return
+/// `(op, args)` -- the host-call site.
+fn grounded_app(atom: &Atom) -> Option<(&Atom, &[Atom])> {
+    if let Atom::Expression(e) = atom {
+        let cs = e.children();
+        if let Some(head) = cs.first() {
+            if let Atom::Grounded(g) = head {
+                if g.as_grounded().as_execute().is_some() {
+                    return Some((head, &cs[1..]));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Encode each host result value `w` as `(result G (ph P i) w)` into `out`.
+/// A host result that is a reducible expression is out of scope (deopt); pure
+/// ops and `add-atom`/`remove-atom` return grounded/symbol values.
+fn encode_host_results(
+    ws: &[Atom],
+    g_bytes: &[u8],
+    p_bytes: &[u8],
+    registry: &mut GroundedRegistry,
+    out: &mut Vec<Vec<u8>>,
+) -> Result<(), DeoptReason> {
+    let result_sym = symbol("result");
+    let ph = symbol("ph");
+    for (i, w) in ws.iter().enumerate() {
+        // Leaves (symbols/grounded values) and unit `()` are values; a non-empty
+        // expression result would need further evaluation -> out of scope (deopt).
+        if let Atom::Expression(e) = w {
+            if !e.children().is_empty() {
+                return Err(DeoptReason::Unsupported("host result is a compound expression".into()));
+            }
+        }
+        let mut w_bytes = Vec::new();
+        let mut vars = Vec::new();
+        if codec::encode_zero_based_into(w, &mut w_bytes, &mut vars, registry).is_err() {
+            return Err(DeoptReason::Oversize);
+        }
+        // (ph P i): distinct per redex (P) and result index (i) -> multiplicity.
+        let idx = symbol(&i.to_string());
+        let prov = expr(&[&ph, p_bytes, &idx]);
+        out.push(expr(&[&result_sym, g_bytes, &prov, &w_bytes]));
+    }
+    Ok(())
+}
+
 // --- byte helpers -----------------------------------------------------------
 
 fn goal_prefix() -> Vec<u8> {
@@ -463,16 +532,6 @@ fn max_expr_arity(atom: &Atom) -> usize {
     }
 }
 
-/// Whether `atom` contains a grounded atom that is executable (a grounded op
-/// like `+`/`match`, as opposed to an inert value like `42`).
-fn has_executable_grounded(atom: &Atom) -> bool {
-    match atom {
-        Atom::Grounded(g) => g.as_grounded().as_execute().is_some(),
-        Atom::Expression(e) => e.children().iter().any(has_executable_grounded),
-        _ => false,
-    }
-}
-
 /// The self-perpetuating driver:
 /// `(exec drive (, ((step $r) $pat $tpl) (exec drive $dp $dt))
 ///              (, (exec $r $pat $tpl)   (exec drive $dp $dt)))`.
@@ -493,10 +552,20 @@ mod tests {
         (lhs, rhs)
     }
 
+    use crate::reducer::{DeoptHost, HostCall, HostOutcome, SpaceOp};
+
     fn reduce_to_strings(program: &MorkProgram, expr: &Atom) -> Vec<String> {
-        match program.reduce(expr, &Budget { max_steps: 200_000, max_results: usize::MAX, deadline: None }) {
-            ReduceOutcome::Reduced(rs) => {
-                let mut v: Vec<String> = rs.iter().map(|a| a.to_string()).collect();
+        reduce_with(program, expr, &DeoptHost)
+    }
+
+    fn reduce_with(program: &MorkProgram, expr: &Atom, host: &dyn HostCall) -> Vec<String> {
+        match program.reduce(
+            expr,
+            &Budget { max_steps: 200_000, max_results: usize::MAX, deadline: None },
+            host,
+        ) {
+            ReduceOutcome::Reduced { results, .. } => {
+                let mut v: Vec<String> = results.iter().map(|a| a.to_string()).collect();
                 v.sort();
                 v
             }
@@ -715,5 +784,83 @@ mod tests {
         let p = count_program();
         let input = Atom::expr([Atom::sym("count"), Atom::expr([Atom::sym("count"), Atom::sym("Z")])]);
         assert_eq!(reduce_to_strings(&p, &input), vec!["Z"]);
+    }
+
+    fn host_op(name: &str, f: fn(&[Atom]) -> Result<Vec<Atom>, hyperon_atom::ExecError>) -> Atom {
+        Atom::gnd(hyperon_atom::gnd::GroundedFunctionAtom::new(
+            name.to_string().into(),
+            Atom::sym("Op"),
+            f,
+        ))
+    }
+
+    /// Executes any grounded op (a pure test policy).
+    struct PureHost;
+    impl HostCall for PureHost {
+        fn call(&self, op: &Atom, args: &[Atom]) -> HostOutcome {
+            if let Atom::Grounded(g) = op {
+                if let Some(ex) = g.as_grounded().as_execute() {
+                    return match ex.execute(args) {
+                        Ok(rs) => HostOutcome::Pure(rs),
+                        Err(_) => HostOutcome::NoReduce,
+                    };
+                }
+            }
+            HostOutcome::Deopt
+        }
+    }
+
+    #[test]
+    fn host_pure_executes() {
+        // (= (call) (myop)); !(call) -> the host executes (myop) -> HostResult.
+        let myop = host_op("myop", |_| Ok(vec![Atom::sym("HostResult")]));
+        let p = MorkProgram::compile(&[rule(Atom::expr([Atom::sym("call")]), Atom::expr([myop.clone()]))]);
+        assert!(p.supported, "grounded ops in rules now compile");
+        assert_eq!(
+            reduce_with(&p, &Atom::expr([Atom::sym("call")]), &PureHost),
+            vec!["HostResult"]
+        );
+    }
+
+    /// Defers any grounded op as a single `Add` effect returning unit.
+    struct EffectHost;
+    impl HostCall for EffectHost {
+        fn call(&self, _op: &Atom, args: &[Atom]) -> HostOutcome {
+            HostOutcome::Effect {
+                delta: vec![SpaceOp::Add(args[0].clone())],
+                result: vec![Atom::sym("unit")],
+            }
+        }
+    }
+
+    #[test]
+    fn host_effect_records_delta() {
+        // !(assert Fact): the host defers (Add Fact) and returns unit.
+        let assert_op = host_op("assert", |_| Ok(vec![Atom::sym("unit")]));
+        let p = MorkProgram::compile(&[]);
+        let input = Atom::expr([assert_op, Atom::sym("Fact")]);
+        match p.reduce(
+            &input,
+            &Budget { max_steps: 100_000, max_results: usize::MAX, deadline: None },
+            &EffectHost,
+        ) {
+            ReduceOutcome::Reduced { results, delta } => {
+                assert_eq!(results.iter().map(|a| a.to_string()).collect::<Vec<_>>(), vec!["unit"]);
+                assert_eq!(delta, vec![SpaceOp::Add(Atom::sym("Fact"))]);
+            }
+            ReduceOutcome::Deopt(r) => panic!("unexpected deopt: {r:?}"),
+        }
+    }
+
+    #[test]
+    fn grounded_deopts_under_default_host() {
+        // With the default DeoptHost, a grounded op deopts.
+        let myop = host_op("myop", |_| Ok(vec![Atom::sym("R")]));
+        let p = MorkProgram::compile(&[]);
+        let input = Atom::expr([myop]);
+        assert!(matches!(
+            p.reduce(&input, &Budget::unbounded(), &DeoptHost),
+            ReduceOutcome::Deopt(_)
+        ));
     }
 }

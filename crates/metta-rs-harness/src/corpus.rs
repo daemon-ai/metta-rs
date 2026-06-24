@@ -138,6 +138,33 @@ pub fn builtin() -> Vec<SourceScenario> {
             "gnd.value-eq",
             "(= (wrap $x) (wrapped $x))\n!(wrap 42)",
         ),
+        // Pure grounded ops (Phase 10.4): arithmetic/comparison execute in-MORK
+        // via the host-call bridge. No grounded-value pattern matching (the kernel
+        // matches bytes, not grounded equality), so values only bind and compute.
+        SourceScenario::new(
+            "gnd.inc",
+            "(= (myinc $x) (+ $x 1))\n!(myinc 5)",
+        ),
+        SourceScenario::new(
+            "gnd.sum-list",
+            "(= (mysum Nil) 0)\n\
+             (= (mysum (Cons $x $xs)) (+ $x (mysum $xs)))\n\
+             !(mysum (Cons 1 (Cons 2 (Cons 3 Nil))))",
+        ),
+        SourceScenario::new(
+            "gnd.cmp",
+            "(= (mylt $a $b) (< $a $b))\n!(mylt 1 2)",
+        ),
+        // Effectful grounded ops (Phase 10.4): add-atom/remove-atom on &self are
+        // deferred as a SpaceDelta and committed atomically.
+        SourceScenario::new(
+            "eff.assert",
+            "!(add-atom &self (fact A))\n!(add-atom &self (fact B))",
+        ),
+        SourceScenario::new(
+            "eff.remove",
+            "(rel x)\n!(remove-atom &self (rel x))",
+        ),
         // Conjunctive joins via `match &self (, ...)`: route a multi-pattern
         // query through the backend space (GroundingSpace vs the native join).
         SourceScenario::new(

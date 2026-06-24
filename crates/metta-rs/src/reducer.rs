@@ -67,6 +67,49 @@ pub struct SpaceDelta {
     pub removed: Vec<Atom>,
 }
 
+/// A single deferred space mutation produced by an effectful grounded op
+/// (Phase 10.4). Accumulated during reduction and committed atomically only on
+/// successful completion, so a deopt before commit yields zero effects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpaceOp {
+    Add(Atom),
+    Remove(Atom),
+}
+
+/// Outcome of a grounded (host) call requested during in-MORK reduction.
+#[derive(Debug, Clone)]
+pub enum HostOutcome {
+    /// A pure result multiset (no side effect); inject directly.
+    Pure(Vec<Atom>),
+    /// An effectful op: deferred space mutations plus the op's result value(s).
+    Effect { delta: Vec<SpaceOp>, result: Vec<Atom> },
+    /// The op declined to reduce (`ExecError::NoReduce`/`IncorrectArgument`);
+    /// the application stays as itself (NotReducible).
+    NoReduce,
+    /// The op cannot be handled in-MORK (effectful-and-not-deferrable, space
+    /// query, runtime error, unknown); deopt the whole reduction.
+    Deopt,
+}
+
+/// Policy + executor for grounded operations encountered during reduction. The
+/// caller (the harness, which has the stdlib) decides which ops are safe to run
+/// in-MORK (pure) or defer (space writes), and executes the approved ones; the
+/// reducer ([`crate::compile`]) only invokes this at a grounded redex.
+pub trait HostCall {
+    fn call(&self, op: &Atom, args: &[Atom]) -> HostOutcome;
+}
+
+/// Default host policy: every grounded op deopts (the pre-10.4 behavior). Used
+/// by no-feature builds and pure reductions with no grounded ops.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DeoptHost;
+
+impl HostCall for DeoptHost {
+    fn call(&self, _op: &Atom, _args: &[Atom]) -> HostOutcome {
+        HostOutcome::Deopt
+    }
+}
+
 /// Resource bound for an evaluation. Defined now; enforced as the compiled path
 /// lands (10.2+). The reference path runs to completion regardless.
 #[derive(Debug, Clone, Copy)]
