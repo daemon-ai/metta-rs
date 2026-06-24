@@ -95,3 +95,75 @@ fn generated_top_level_programs_match_rg() {
     );
     assert!(any_in_mork, "expected at least some generated programs to reduce in-MORK");
 }
+
+/// Render a `Nat` `(S (S ... Z))` of depth `d`.
+fn nat(d: usize) -> String {
+    let mut s = String::from("Z");
+    for _ in 0..d {
+        s = format!("(S {s})");
+    }
+    s
+}
+
+/// Generate a terminating relational (descent) program over `Nat` (Phase 10.3b).
+///
+/// Heads `f0..f{k-1}`, each with >=1 nondeterministic base rule on `Z` and one
+/// recursive rule on `(S $n)` whose calls are always on the predecessor `$n`
+/// (every call strictly decreases the `Nat`, so the program terminates).
+/// Recursive RHS are often constructor-wrapped (`C`/`P`) to force descent and
+/// multi-call joins; overlapping base rules create nondeterminism/multiplicity.
+fn generate_relational(rng: &mut Lcg) -> String {
+    let values = ["A", "B"];
+    let k = 1 + rng.below(2); // 1..=2 heads
+    let mut lines = Vec::new();
+    for i in 0..k {
+        for _ in 0..(1 + rng.below(2)) {
+            lines.push(format!("(= (f{i} Z) {})", values[rng.below(values.len())]));
+        }
+        let a = rng.below(k);
+        let b = rng.below(k);
+        let rhs = match rng.below(4) {
+            0 => values[rng.below(values.len())].to_string(),
+            1 => format!("(f{a} $n)"),               // tail call
+            2 => format!("(C (f{a} $n))"),           // single call under a constructor
+            _ => format!("(P (f{a} $n) (f{b} $n))"), // multi-call under a constructor
+        };
+        lines.push(format!("(= (f{i} (S $n)) {rhs})"));
+    }
+    lines.push(format!("!(f0 {})", nat(1 + rng.below(2))));
+    lines.join("\n")
+}
+
+#[test]
+fn generated_relational_programs_match_rg() {
+    let mut failures = Vec::new();
+    let mut any_in_mork = false;
+
+    for seed in 0..200u64 {
+        let mut rng = Lcg::new(seed ^ 0xD1B5_4A32_D192_ED03);
+        let source = generate_relational(&mut rng);
+        let scenario = SourceScenario::new(format!("genrel.{seed}"), source.clone());
+
+        let rg = run(Backend::ReferenceGrounding, &scenario);
+        let tmc = run(Backend::TieredCompiled, &scenario);
+
+        if tmc.metrics.deopts == 0 && tmc.metrics.reducer_steps > 0 {
+            any_in_mork = true;
+        }
+
+        let divergences = compare(&rg, &tmc);
+        if !divergences.is_empty() {
+            failures.push(format!(
+                "genrel.{seed} (RG={:?} vs TM-C={:?}):\n{source}\n  {divergences:?}",
+                rg.outcome.results, tmc.outcome.results
+            ));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "TM-C vs RG divergences on generated relational programs:\n{}",
+        failures.join("\n\n")
+    );
+    assert!(any_in_mork, "expected at least some generated relational programs to reduce in-MORK");
+}

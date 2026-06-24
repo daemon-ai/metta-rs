@@ -79,10 +79,18 @@ fn compiled_reduction_exercised() {
     let mut total_steps = 0u64;
     let mut total_deopts = 0u64;
 
-    // Phase 10.2c: structural recursion that descends under a constructor must
-    // reduce *in MORK* via the relational scheme (no deopt). These heads are not
-    // defined by the stdlib, so the harness compiles them rather than deopting.
-    let descent_ids = ["sym.recursion", "sym.length", "sym.append"];
+    // Phase 10.2c/10.3b: structural recursion that descends under a constructor
+    // must reduce *in MORK* via the relational scheme (no deopt). These heads are
+    // not defined by the stdlib, so the harness compiles them rather than
+    // deopting. 10.3b adds multi-call and nondeterministic descent.
+    let descent_ids = [
+        "sym.recursion",
+        "sym.length",
+        "sym.append",
+        "sym.map",
+        "sym.nondet-descent",
+        "sym.cartesian",
+    ];
     // Phase 10.3a: multiplicity cases must reduce in-MORK and keep both copies.
     let multiplicity_ids = ["sym.diamond", "sym.dup"];
 

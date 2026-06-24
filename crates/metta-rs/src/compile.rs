@@ -29,7 +29,7 @@
 //! rule, nested function-call arguments) deopts. Only built with the `reducer`
 //! feature.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use hyperon_atom::matcher::match_atoms;
 use hyperon_atom::{Atom, VariableAtom};
@@ -74,12 +74,13 @@ enum Strategy {
     Unsupported,
 }
 
-/// A base or single-recursive-call rule, ready for relational compilation.
+/// A relational rule classified by its RHS calls.
 enum RuleKind {
-    /// RHS has no function-headed subterm: `(goal lhs) -> (result lhs rhs)`.
+    /// RHS has no function-headed subterm: `(goal lhs) -> (result lhs prov rhs)`.
     Base,
-    /// RHS has exactly one function-headed subterm (the recursive `call`).
-    Recursive { call: Atom },
+    /// RHS has `k >= 1` maximal function-headed subterms (the calls to evaluate),
+    /// each with call-free arguments.
+    Recursive { calls: Vec<Atom> },
 }
 
 /// A compiled pure-equality program (top-level or relational subset).
@@ -130,14 +131,11 @@ impl MorkProgram {
             return Self::built(equations, functions, Strategy::TopLevel, registry, step_facts);
         }
 
-        // Relational: every rule must be base or single-recursive-call, with a
-        // well-formed `(f ...)` LHS, and no grounded execution. It must also be
-        // provably deterministic (multiplicity always 1): the `result`/`goal`
-        // facts are set-deduped, so a *nondeterministic* descent program would
-        // silently lose multiplicity. Provenance for the join is deferred to
-        // 10.3b; until then, overlapping rules per head deopt.
+        // Relational: every rule must be base or a multi-call rule (calls with
+        // value arguments), with a well-formed `(f ...)` LHS and no grounded
+        // execution. Nondeterminism/multiplicity is handled by per-derivation
+        // provenance (10.3b), so no determinism guard is needed.
         let relational_ok = pure
-            && heads_are_deterministic(equations)
             && equations
                 .iter()
                 .all(|(lhs, rhs)| head_symbol(lhs).is_some() && classify_rule(rhs, &functions).is_some());
@@ -145,7 +143,7 @@ impl MorkProgram {
         if relational_ok {
             for (i, (lhs, rhs)) in equations.iter().enumerate() {
                 let kind = classify_rule(rhs, &functions).expect("relational_ok checked");
-                match compile_relational_rule(i, lhs, rhs, &kind, &mut registry) {
+                match compile_relational_rule(i, lhs, rhs, &kind, &functions, &mut registry) {
                     Ok(mut facts) => step_facts.append(&mut facts),
                     Err(_) => return Self::with_strategy(equations, functions, Strategy::Unsupported),
                 }
@@ -235,30 +233,91 @@ impl MorkProgram {
         // stops growing. Those facts only accumulate (PathMap is a set; exec
         // records churn but are excluded), so a stable count is a fixpoint.
         let chunk = (self.step_facts.len() as u64 * 4 + 64).max(64);
+        match self.strategy {
+            Strategy::TopLevel => {
+                if let Some(d) = self.pump(&mut kernel, chunk, budget, false, &registry) {
+                    return d;
+                }
+                self.extract_top_level(&kernel, &registry)
+            }
+            Strategy::Relational => {
+                if let Some(d) = self.pump(&mut kernel, chunk, budget, true, &registry) {
+                    return d;
+                }
+                self.extract_relational(&kernel, expr_atom, &registry)
+            }
+            Strategy::Unsupported => unreachable!(),
+        }
+    }
+
+    /// Pump the kernel to a fixpoint over the non-`exec` fact set. When
+    /// `inject_self` (the relational scheme), before each round inject a
+    /// self-result for every spawned `(goal S)` that is NotReducible (matches no
+    /// rule LHS and has no result yet), so a stuck subgoal does not starve the
+    /// combine join. Returns `Some(Deopt)` on budget overrun, else `None`.
+    fn pump(
+        &self,
+        kernel: &mut KernelSpace,
+        chunk: u64,
+        budget: &Budget,
+        inject_self: bool,
+        registry: &GroundedRegistry,
+    ) -> Option<ReduceOutcome> {
         let mut total = 0u64;
         loop {
-            let before = fact_count(&kernel);
+            let before = fact_count(kernel);
+            if inject_self {
+                self.inject_notreducible_self(kernel, registry);
+            }
             kernel.run(&Budget {
                 max_steps: chunk,
                 max_results: usize::MAX,
                 deadline: None,
             });
             total += chunk;
-            let after = fact_count(&kernel);
+            let after = fact_count(kernel);
             if after == before {
-                break;
+                return None;
             }
             if total > budget.max_steps {
-                return ReduceOutcome::Deopt(DeoptReason::Unsupported(
+                return Some(ReduceOutcome::Deopt(DeoptReason::Unsupported(
                     "reduction budget exceeded".into(),
-                ));
+                )));
             }
         }
+    }
 
-        match self.strategy {
-            Strategy::TopLevel => self.extract_top_level(&kernel, &registry),
-            Strategy::Relational => self.extract_relational(&kernel, expr_atom, &registry),
-            Strategy::Unsupported => unreachable!(),
+    /// Inject `(result S pself S)` for every `(goal S)` that has no result and
+    /// whose `S` matches no rule LHS (a NotReducible subgoal -> itself).
+    fn inject_notreducible_self(&self, kernel: &mut KernelSpace, registry: &GroundedRegistry) {
+        let goal_pfx = goal_prefix();
+        let result_pfx = result_prefix();
+        let paths = kernel.paths();
+        let mut to_insert: Vec<Vec<u8>> = Vec::new();
+        for path in &paths {
+            if !path.starts_with(&goal_pfx) {
+                continue;
+            }
+            let s_bytes = &path[goal_pfx.len()..];
+            // Already has a result for this subject?
+            let mut subj_result_pfx = result_pfx.clone();
+            subj_result_pfx.extend_from_slice(s_bytes);
+            if paths.iter().any(|p| p.starts_with(&subj_result_pfx)) {
+                continue;
+            }
+            // Reducible? (decode the subject and test against rule LHSs.)
+            let Ok(subject) = codec::decode(s_bytes, registry) else {
+                continue;
+            };
+            if self.reducible(&subject) {
+                continue;
+            }
+            let result_sym = symbol("result");
+            let pself_sym = symbol(PROV_SELF);
+            to_insert.push(expr(&[&result_sym, s_bytes, &pself_sym, s_bytes]));
+        }
+        for fact in to_insert {
+            kernel.insert_encoded(&fact);
         }
     }
 
@@ -342,74 +401,136 @@ fn compile_rule(
 }
 
 /// Classify a rule by its RHS for the relational scheme. `None` means the rule
-/// is unsupported (more than one recursive call, i.e. would need to evaluate a
-/// function-headed argument).
+/// is unsupported: it has a call whose *argument* is itself function-headed
+/// (nested/call-by-value, out of scope -- the scheme evaluates only independent
+/// calls whose arguments are values).
 fn classify_rule(rhs: &Atom, functions: &HashSet<String>) -> Option<RuleKind> {
     let mut calls = Vec::new();
-    collect_function_nodes(rhs, functions, &mut calls);
-    match calls.len() {
-        0 => Some(RuleKind::Base),
-        1 => Some(RuleKind::Recursive { call: calls.into_iter().next().unwrap() }),
-        _ => None,
+    collect_maximal_calls(rhs, functions, &mut calls);
+    if calls.is_empty() {
+        return Some(RuleKind::Base);
     }
+    // Every call's arguments must be call-free (the head is `children[0]`).
+    for call in &calls {
+        if let Atom::Expression(e) = call {
+            if e
+                .children()
+                .iter()
+                .skip(1)
+                .any(|arg| contains_function_headed(arg, functions))
+            {
+                return None;
+            }
+        }
+    }
+    Some(RuleKind::Recursive { calls })
 }
 
-/// Collect every function-headed expression node in `atom` (recursing fully, so
-/// a call nested as an argument of another call is counted too).
-fn collect_function_nodes(atom: &Atom, functions: &HashSet<String>, out: &mut Vec<Atom>) {
+/// Collect the *maximal* function-headed subterms of `atom` in pre-order: when a
+/// function-headed node is found, record it and do not recurse into it (its
+/// arguments are checked separately by [`classify_rule`]).
+fn collect_maximal_calls(atom: &Atom, functions: &HashSet<String>, out: &mut Vec<Atom>) {
     if let Atom::Expression(e) = atom {
         if let Some(Atom::Symbol(s)) = e.children().first() {
             if functions.contains(s.name()) {
                 out.push(atom.clone());
+                return;
             }
         }
         for c in e.children() {
-            collect_function_nodes(c, functions, out);
+            collect_maximal_calls(c, functions, out);
         }
     }
 }
 
 /// Compile a relational rule into one (base) or two (recursive) step facts.
+///
+/// Recursive rules with `k` calls compile a `(k+1)`-factor combine join whose
+/// parent provenance embeds the tuple of child provenances, so distinct
+/// combinations of (nondeterministic) child results stay distinct paths
+/// (cartesian multiplicity).
 fn compile_relational_rule(
     index: usize,
     lhs: &Atom,
     rhs: &Atom,
     kind: &RuleKind,
+    functions: &HashSet<String>,
     registry: &mut GroundedRegistry,
 ) -> crate::error::Result<Vec<Vec<u8>>> {
     match kind {
         RuleKind::Base => {
-            // ((step rNb) (, (goal lhs)) (, (result lhs rhs)))
+            // ((step rNb) (, (goal lhs)) (, (result lhs (pb rN) rhs)))
             let fact = step_fact_atom(
                 &format!("r{index}b"),
                 &[goal_atom(lhs)],
-                &[result_atom(lhs, rhs)],
+                &[result_atom(lhs, &prov_base(index), rhs)],
                 registry,
             )?;
             Ok(vec![fact])
         }
-        RuleKind::Recursive { call } => {
-            // The recursive call's result hole: rhs with `call` replaced by $res.
-            let res = Atom::Variable(VariableAtom::new("__res").make_unique());
-            let rebuilt = replace_subterm(rhs, call, &res);
-            // spawn:   ((step rNs) (, (goal lhs)) (, (goal call) (waiting lhs)))
-            let spawn = step_fact_atom(
-                &format!("r{index}s"),
-                &[goal_atom(lhs)],
-                &[goal_atom(call), waiting_atom(lhs)],
-                registry,
-            )?;
-            // combine: ((step rNc) (, (waiting lhs) (result call $res))
-            //                      (, (result lhs rhs[call:=$res])))
+        RuleKind::Recursive { calls } => {
+            // Fresh result + provenance var per call; rebuilt = rhs with each
+            // maximal call replaced positionally by its result var.
+            let res_vars: Vec<Atom> = (0..calls.len())
+                .map(|_| Atom::Variable(VariableAtom::new("__res").make_unique()))
+                .collect();
+            let prov_vars: Vec<Atom> = (0..calls.len())
+                .map(|_| Atom::Variable(VariableAtom::new("__prov").make_unique()))
+                .collect();
+            let rebuilt = rebuild_rhs(rhs, functions, &res_vars);
+
+            // spawn: ((step rNs) (, (goal lhs)) (, (goal c1) .. (goal ck) (waiting lhs)))
+            let mut spawn_tpl: Vec<Atom> = calls.iter().map(goal_atom).collect();
+            spawn_tpl.push(waiting_atom(lhs));
+            let spawn =
+                step_fact_atom(&format!("r{index}s"), &[goal_atom(lhs)], &spawn_tpl, registry)?;
+
+            // combine: ((step rNc)
+            //   (, (waiting lhs) (result c1 $p1 $r1) .. (result ck $pk $rk))
+            //   (, (result lhs (pc rN $p1 .. $pk) rebuilt)))
+            let mut combine_pat: Vec<Atom> = Vec::with_capacity(calls.len() + 1);
+            combine_pat.push(waiting_atom(lhs));
+            for i in 0..calls.len() {
+                combine_pat.push(result_atom(&calls[i], &prov_vars[i], &res_vars[i]));
+            }
+            let parent_prov = prov_comb(index, &prov_vars);
             let combine = step_fact_atom(
                 &format!("r{index}c"),
-                &[waiting_atom(lhs), result_atom(call, &res)],
-                &[result_atom(lhs, &rebuilt)],
+                &combine_pat,
+                &[result_atom(lhs, &parent_prov, &rebuilt)],
                 registry,
             )?;
             Ok(vec![spawn, combine])
         }
     }
+}
+
+/// Rebuild `rhs`, replacing each maximal function-headed call (in pre-order)
+/// with the matching `res_vars` entry. Traverses identically to
+/// [`collect_maximal_calls`], so positions line up (sound for duplicate calls
+/// like `(g) (g)`, unlike structural replacement).
+fn rebuild_rhs(rhs: &Atom, functions: &HashSet<String>, res_vars: &[Atom]) -> Atom {
+    let mut idx = 0usize;
+    rebuild_inner(rhs, functions, res_vars, &mut idx)
+}
+
+fn rebuild_inner(atom: &Atom, functions: &HashSet<String>, res_vars: &[Atom], idx: &mut usize) -> Atom {
+    if let Atom::Expression(e) = atom {
+        if let Some(Atom::Symbol(s)) = e.children().first() {
+            if functions.contains(s.name()) {
+                let v = res_vars[*idx].clone();
+                *idx += 1;
+                return v;
+            }
+        }
+        let children: Vec<Atom> = e
+            .children()
+            .iter()
+            .map(|c| rebuild_inner(c, functions, res_vars, idx))
+            .collect();
+        return Atom::expr(children);
+    }
+    atom.clone()
 }
 
 /// Build and encode a `((step <id>) (, <patterns>) (, <templates>))` step fact
@@ -446,41 +567,51 @@ fn waiting_atom(term: &Atom) -> Atom {
     Atom::expr([Atom::sym("waiting"), term.clone()])
 }
 
-fn result_atom(subject: &Atom, answer: &Atom) -> Atom {
-    Atom::expr([Atom::sym("result"), subject.clone(), answer.clone()])
+/// `(result S P A)`: subject `S` evaluates to answer `A` via provenance `P`.
+fn result_atom(subject: &Atom, prov: &Atom, answer: &Atom) -> Atom {
+    Atom::expr([Atom::sym("result"), subject.clone(), prov.clone(), answer.clone()])
 }
 
-/// Replace every subterm structurally equal to `target` with `replacement`.
-/// In the relational scheme `target` (the single recursive call) occurs once.
-fn replace_subterm(atom: &Atom, target: &Atom, replacement: &Atom) -> Atom {
-    if atom == target {
-        return replacement.clone();
-    }
-    match atom {
-        Atom::Expression(e) => {
-            let children: Vec<Atom> =
-                e.children().iter().map(|c| replace_subterm(c, target, replacement)).collect();
-            Atom::expr(children)
-        }
-        other => other.clone(),
-    }
+/// Reserved provenance symbol for a NotReducible subgoal (a self-result).
+const PROV_SELF: &str = "pself";
+
+/// Base-rule provenance leaf `(pb rN)` (distinct per rule).
+fn prov_base(index: usize) -> Atom {
+    Atom::expr([Atom::sym("pb"), Atom::sym(&format!("r{index}"))])
 }
 
-/// `(result S A)` path prefix: `Arity(3)` then the `result` symbol.
+/// Combine provenance `(pc rN $p1 .. $pk)` embedding the child provenances, so
+/// distinct combinations of child derivations are distinct parent paths.
+fn prov_comb(index: usize, child_provs: &[Atom]) -> Atom {
+    let mut children = Vec::with_capacity(child_provs.len() + 2);
+    children.push(Atom::sym("pc"));
+    children.push(Atom::sym(&format!("r{index}")));
+    children.extend(child_provs.iter().cloned());
+    Atom::expr(children)
+}
+
+/// `(result S P A)` path prefix: `Arity(4)` then the `result` symbol.
 fn result_prefix() -> Vec<u8> {
-    let mut prefix = vec![item_byte(Tag::Arity(3))];
+    let mut prefix = vec![item_byte(Tag::Arity(4))];
     prefix.extend_from_slice(&symbol("result"));
     prefix
 }
 
-/// If `atom` is `(result S A)`, return `(S, A)`.
+/// `(goal S)` path prefix: `Arity(2)` then the `goal` symbol.
+fn goal_prefix() -> Vec<u8> {
+    let mut prefix = vec![item_byte(Tag::Arity(2))];
+    prefix.extend_from_slice(&symbol("goal"));
+    prefix
+}
+
+/// If `atom` is `(result S P A)`, return `(S, A)` (the provenance is ignored).
 fn as_result(atom: &Atom) -> Option<(Atom, Atom)> {
     if let Atom::Expression(e) = atom {
         let cs = e.children();
-        if cs.len() == 3 {
+        if cs.len() == 4 {
             if let Atom::Symbol(s) = &cs[0] {
                 if s.name() == "result" {
-                    return Some((cs[1].clone(), cs[2].clone()));
+                    return Some((cs[1].clone(), cs[3].clone()));
                 }
             }
         }
@@ -542,56 +673,6 @@ fn as_eval(atom: &Atom) -> Option<Atom> {
         }
     }
     None
-}
-
-/// Whether every function head's rules are mutually exclusive: no two rules for
-/// the same head have unifiable LHS patterns. This guarantees at most one rule
-/// matches any goal, so the relational scheme produces exactly one result per
-/// derivation (multiplicity 1) -- safe despite the set-deduped `result` facts.
-/// Conservative: if two LHS *might* overlap we report nondeterministic (deopt).
-fn heads_are_deterministic(equations: &[(Atom, Atom)]) -> bool {
-    for i in 0..equations.len() {
-        let head_i = head_symbol(&equations[i].0);
-        if head_i.is_none() {
-            continue;
-        }
-        for j in (i + 1)..equations.len() {
-            if head_i != head_symbol(&equations[j].0) {
-                continue;
-            }
-            // Freshen both LHS independently so shared variable names cannot
-            // cause a spurious "no overlap" (which would be unsound here).
-            let l1 = freshen(&equations[i].0);
-            let l2 = freshen(&equations[j].0);
-            if match_atoms(&l1, &l2).next().is_some() {
-                return false;
-            }
-        }
-    }
-    true
-}
-
-/// Clone `atom`, renaming every variable to a fresh unique one.
-fn freshen(atom: &Atom) -> Atom {
-    let mut map: HashMap<String, VariableAtom> = HashMap::new();
-    freshen_inner(atom, &mut map)
-}
-
-fn freshen_inner(atom: &Atom, map: &mut HashMap<String, VariableAtom>) -> Atom {
-    match atom {
-        Atom::Variable(v) => {
-            let fresh = map
-                .entry(v.name().to_string())
-                .or_insert_with(|| VariableAtom::new(v.name()).make_unique())
-                .clone();
-            Atom::Variable(fresh)
-        }
-        Atom::Expression(e) => {
-            let children: Vec<Atom> = e.children().iter().map(|c| freshen_inner(c, map)).collect();
-            Atom::expr(children)
-        }
-        other => other.clone(),
-    }
 }
 
 /// Head symbol of an equation LHS (`(f ...)` -> `f`, or a bare symbol).
@@ -812,11 +893,10 @@ mod tests {
     }
 
     #[test]
-    fn nondeterministic_descent_deopts() {
-        // gen descends under the C constructor (-> relational) *and* its base
-        // rules overlap (both match `(gen Z)`), so it is nondeterministic. The
-        // relational scheme would lose multiplicity, so it must not compile
-        // (deopt until 10.3b adds join provenance).
+    fn nondeterministic_descent_preserves_multiplicity() {
+        // gen descends under the C constructor *and* its base rules overlap, so
+        // it is nondeterministic descent. The unified relational scheme keeps the
+        // multiplicity: (gen Z) -> [A, B]; (gen (S Z)) -> [(C A), (C B)].
         let p = MorkProgram::compile(&[
             rule(Atom::expr([Atom::sym("gen"), Atom::sym("Z")]), Atom::sym("A")),
             rule(Atom::expr([Atom::sym("gen"), Atom::sym("Z")]), Atom::sym("B")),
@@ -825,8 +905,105 @@ mod tests {
                 Atom::expr([Atom::sym("C"), Atom::expr([Atom::sym("gen"), Atom::var("n")])]),
             ),
         ]);
-        assert_eq!(p.strategy, Strategy::Unsupported, "nondeterministic descent must deopt");
-        let input = Atom::expr([Atom::sym("gen"), Atom::sym("Z")]);
-        assert!(matches!(p.reduce(&input, &Budget::unbounded()), ReduceOutcome::Deopt(_)));
+        assert_eq!(p.strategy, Strategy::Relational);
+        assert_eq!(reduce_to_strings(&p, &Atom::expr([Atom::sym("gen"), s(0)])), vec!["A", "B"]);
+        assert_eq!(
+            reduce_to_strings(&p, &Atom::expr([Atom::sym("gen"), s(1)])),
+            vec!["(C A)", "(C B)"]
+        );
+    }
+
+    #[test]
+    fn multi_call_descent_reduces() {
+        // mapdouble: RHS (Cons (double $x) (mapdouble $xs)) has two calls under
+        // the Cons constructor -- the multi-call (k=2) combine.
+        let p = MorkProgram::compile(&[
+            rule(
+                Atom::expr([Atom::sym("double"), Atom::var("x")]),
+                Atom::expr([Atom::sym("S"), Atom::expr([Atom::sym("S"), Atom::var("x")])]),
+            ),
+            rule(Atom::expr([Atom::sym("mapdouble"), Atom::sym("Nil")]), Atom::sym("Nil")),
+            rule(
+                Atom::expr([
+                    Atom::sym("mapdouble"),
+                    Atom::expr([Atom::sym("Cons"), Atom::var("x"), Atom::var("xs")]),
+                ]),
+                Atom::expr([
+                    Atom::sym("Cons"),
+                    Atom::expr([Atom::sym("double"), Atom::var("x")]),
+                    Atom::expr([Atom::sym("mapdouble"), Atom::var("xs")]),
+                ]),
+            ),
+        ]);
+        assert_eq!(p.strategy, Strategy::Relational);
+        // mapdouble (Cons Z (Cons (S Z) Nil)) = (Cons (S (S Z)) (Cons (S (S (S Z))) Nil))
+        let input = Atom::expr([
+            Atom::sym("mapdouble"),
+            Atom::expr([Atom::sym("Cons"), s(0), Atom::expr([Atom::sym("Cons"), s(1), Atom::sym("Nil")])]),
+        ]);
+        assert_eq!(
+            reduce_to_strings(&p, &input),
+            vec!["(Cons (S (S Z)) (Cons (S (S (S Z))) Nil))"]
+        );
+    }
+
+    #[test]
+    fn multi_call_cartesian_multiplicity() {
+        // (mk) = (P (g) (g)) with g -> {A, B}: two independent nondeterministic
+        // calls under the P constructor -> cartesian product of 4 results.
+        let p = MorkProgram::compile(&[
+            rule(Atom::expr([Atom::sym("g")]), Atom::sym("A")),
+            rule(Atom::expr([Atom::sym("g")]), Atom::sym("B")),
+            rule(
+                Atom::expr([Atom::sym("mk")]),
+                Atom::expr([Atom::sym("P"), Atom::expr([Atom::sym("g")]), Atom::expr([Atom::sym("g")])]),
+            ),
+        ]);
+        assert_eq!(p.strategy, Strategy::Relational);
+        assert_eq!(
+            reduce_to_strings(&p, &Atom::expr([Atom::sym("mk")])),
+            vec!["(P A A)", "(P A B)", "(P B A)", "(P B B)"]
+        );
+    }
+
+    #[test]
+    fn notreducible_subgoal_kept() {
+        // double is undefined for Z's shape here: mapself keeps the call as-is.
+        // (= (wrapall Nil) Nil) (= (wrapall (Cons x xs)) (Cons (undef x) (wrapall xs)))
+        // undef has no rule -> (undef a) is NotReducible -> stays in the result.
+        let p = MorkProgram::compile(&[
+            rule(Atom::expr([Atom::sym("wrapall"), Atom::sym("Nil")]), Atom::sym("Nil")),
+            rule(
+                Atom::expr([
+                    Atom::sym("wrapall"),
+                    Atom::expr([Atom::sym("Cons"), Atom::var("x"), Atom::var("xs")]),
+                ]),
+                Atom::expr([
+                    Atom::sym("Cons"),
+                    Atom::expr([Atom::sym("undef"), Atom::var("x")]),
+                    Atom::expr([Atom::sym("wrapall"), Atom::var("xs")]),
+                ]),
+            ),
+        ]);
+        assert_eq!(p.strategy, Strategy::Relational);
+        let input = Atom::expr([Atom::sym("wrapall"), Atom::expr([Atom::sym("Cons"), Atom::sym("a"), Atom::sym("Nil")])]);
+        assert_eq!(reduce_to_strings(&p, &input), vec!["(Cons (undef a) Nil)"]);
+    }
+
+    #[test]
+    fn nested_call_argument_still_deopts() {
+        // With `double` a defined function, (double (double $x)) has a
+        // function-headed argument (call-by-value/nested) -> out of scope -> deopt.
+        let p = MorkProgram::compile(&[
+            rule(
+                Atom::expr([Atom::sym("double"), Atom::var("x")]),
+                Atom::expr([Atom::sym("S"), Atom::var("x")]),
+            ),
+            rule(
+                Atom::expr([Atom::sym("twice"), Atom::var("x")]),
+                Atom::expr([Atom::sym("double"), Atom::expr([Atom::sym("double"), Atom::var("x")])]),
+            ),
+        ]);
+        assert_eq!(p.strategy, Strategy::Unsupported);
     }
 }

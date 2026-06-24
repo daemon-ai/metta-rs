@@ -91,6 +91,27 @@ pub fn builtin() -> Vec<SourceScenario> {
              (= (append (Cons $x $xs) $ys) (Cons $x (append $xs $ys)))\n\
              !(append (Cons a Nil) (Cons b Nil))",
         ),
+        // Multi-call descent (Phase 10.3b): the RHS evaluates two calls under
+        // the Cons constructor -- a (k=2)-factor combine join.
+        SourceScenario::new(
+            "sym.map",
+            "(= (double $x) (S (S $x)))\n\
+             (= (mapdouble Nil) Nil)\n\
+             (= (mapdouble (Cons $x $xs)) (Cons (double $x) (mapdouble $xs)))\n\
+             !(mapdouble (Cons Z (Cons (S Z) Nil)))",
+        ),
+        // Nondeterministic descent (Phase 10.3b): overlapping base rules under a
+        // constructor-wrapped recursive call. (gen (S Z)) -> [(C A), (C B)].
+        SourceScenario::new(
+            "sym.nondet-descent",
+            "(= (gen Z) A)\n(= (gen Z) B)\n(= (gen (S $n)) (C (gen $n)))\n!(gen (S Z))",
+        ),
+        // Cartesian multiplicity (Phase 10.3b): two independent nondeterministic
+        // calls under P -> 4 results.
+        SourceScenario::new(
+            "sym.cartesian",
+            "(= (g) A)\n(= (g) B)\n(= (mk) (P (g) (g)))\n!(mk)",
+        ),
         // Grounded primitives: exercises the grounded registry round-trip.
         SourceScenario::new(
             "gnd.value-eq",
