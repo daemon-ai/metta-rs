@@ -136,10 +136,12 @@ impl MorkSpace {
         }
 
         // Dynamic candidates (stored variables or groundeds): always confirmed
-        // by Hyperon's matcher on the decoded atom / live grounded value.
-        match store.dynamic_candidates(self.namespace) {
+        // by Hyperon's matcher on the decoded atom / live grounded value. The
+        // decoded set is memoized in the store (invalidated on dynamic mutation),
+        // so a join's many probes do not each re-decode the whole dynamic class.
+        match store.dynamic_candidates_cached(self.namespace) {
             Ok(dynamic) => {
-                for (entry, _occurrence) in &dynamic {
+                for (entry, _occurrence) in dynamic.iter() {
                     candidate_count += 1;
                     counters::record_match_atoms();
                     for bindings in match_atoms(entry, query) {

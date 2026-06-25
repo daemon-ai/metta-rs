@@ -6,7 +6,7 @@
     "scenario": "tax.recursion.n16",
     "ok": true,
     "result_count": 1,
-    "wall_us": 13582,
+    "wall_us": 12726,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -24,8 +24,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 37330109,
-    "alloc_count": 171250
+    "alloc_bytes": 37324799,
+    "alloc_count": 171232
   },
   {
     "class": "recursion",
@@ -34,17 +34,17 @@
     "scenario": "tax.recursion.n16",
     "ok": true,
     "result_count": 1,
-    "wall_us": 12714,
+    "wall_us": 12796,
     "queries": 150,
     "candidates_visited": 151,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 3157,
+      "load_ns": 4017,
       "reduce_ns": 0,
-      "query_ns": 452434,
-      "codec_ns": 167856,
+      "query_ns": 460371,
+      "codec_ns": 167482,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -52,8 +52,8 @@
       "match_atoms_calls": 150,
       "interns": 0
     },
-    "alloc_bytes": 37775596,
-    "alloc_count": 174726
+    "alloc_bytes": 37784086,
+    "alloc_count": 174913
   },
   {
     "class": "arith",
@@ -62,7 +62,7 @@
     "scenario": "tax.arith.n16",
     "ok": true,
     "result_count": 1,
-    "wall_us": 18428,
+    "wall_us": 18645,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -80,8 +80,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 49105776,
-    "alloc_count": 230317
+    "alloc_bytes": 49228551,
+    "alloc_count": 230362
   },
   {
     "class": "arith",
@@ -90,17 +90,17 @@
     "scenario": "tax.arith.n16",
     "ok": true,
     "result_count": 1,
-    "wall_us": 18760,
+    "wall_us": 19034,
     "queries": 154,
     "candidates_visited": 154,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 3005,
+      "load_ns": 4699,
       "reduce_ns": 0,
-      "query_ns": 465310,
-      "codec_ns": 213688,
+      "query_ns": 487735,
+      "codec_ns": 215819,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -108,8 +108,8 @@
       "match_atoms_calls": 154,
       "interns": 138
     },
-    "alloc_bytes": 50232182,
-    "alloc_count": 235816
+    "alloc_bytes": 48761585,
+    "alloc_count": 234930
   },
   {
     "class": "recursion",
@@ -118,7 +118,7 @@
     "scenario": "tax.recursion.n64",
     "ok": true,
     "result_count": 1,
-    "wall_us": 40023,
+    "wall_us": 40584,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -136,8 +136,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 101959508,
-    "alloc_count": 623721
+    "alloc_bytes": 101950088,
+    "alloc_count": 623678
   },
   {
     "class": "recursion",
@@ -146,17 +146,17 @@
     "scenario": "tax.recursion.n64",
     "ok": true,
     "result_count": 1,
-    "wall_us": 40656,
+    "wall_us": 41008,
     "queries": 582,
     "candidates_visited": 583,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 7605,
+      "load_ns": 6412,
       "reduce_ns": 0,
-      "query_ns": 2592162,
-      "codec_ns": 724315,
+      "query_ns": 2597307,
+      "codec_ns": 713360,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -164,8 +164,8 @@
       "match_atoms_calls": 582,
       "interns": 0
     },
-    "alloc_bytes": 103781713,
-    "alloc_count": 634211
+    "alloc_bytes": 103808461,
+    "alloc_count": 634868
   },
   {
     "class": "arith",
@@ -174,7 +174,7 @@
     "scenario": "tax.arith.n64",
     "ok": true,
     "result_count": 1,
-    "wall_us": 74969,
+    "wall_us": 77475,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -192,8 +192,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 182584377,
-    "alloc_count": 670598
+    "alloc_bytes": 171090906,
+    "alloc_count": 661891
   },
   {
     "class": "arith",
@@ -202,17 +202,17 @@
     "scenario": "tax.arith.n64",
     "ok": true,
     "result_count": 1,
-    "wall_us": 76329,
+    "wall_us": 78964,
     "queries": 586,
     "candidates_visited": 586,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 3877,
+      "load_ns": 6533,
       "reduce_ns": 0,
-      "query_ns": 1760798,
-      "codec_ns": 802026,
+      "query_ns": 1805031,
+      "codec_ns": 803620,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -220,8 +220,8 @@
       "match_atoms_calls": 586,
       "interns": 522
     },
-    "alloc_bytes": 181474100,
-    "alloc_count": 687678
+    "alloc_bytes": 183569404,
+    "alloc_count": 689842
   },
   {
     "class": "recursion",
@@ -230,7 +230,7 @@
     "scenario": "tax.recursion.n256",
     "ok": true,
     "result_count": 1,
-    "wall_us": 348678,
+    "wall_us": 354537,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -248,8 +248,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 830694877,
-    "alloc_count": 5407022
+    "alloc_bytes": 830676580,
+    "alloc_count": 5406959
   },
   {
     "class": "recursion",
@@ -258,17 +258,17 @@
     "scenario": "tax.recursion.n256",
     "ok": true,
     "result_count": 1,
-    "wall_us": 346346,
+    "wall_us": 348077,
     "queries": 2310,
     "candidates_visited": 2311,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 8416,
+      "load_ns": 7575,
       "reduce_ns": 0,
-      "query_ns": 23769006,
-      "codec_ns": 4182966,
+      "query_ns": 23965741,
+      "codec_ns": 4214794,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -276,8 +276,8 @@
       "match_atoms_calls": 2310,
       "interns": 0
     },
-    "alloc_bytes": 839391110,
-    "alloc_count": 5400369
+    "alloc_bytes": 839463857,
+    "alloc_count": 5402672
   },
   {
     "class": "arith",
@@ -286,7 +286,7 @@
     "scenario": "tax.arith.n256",
     "ok": true,
     "result_count": 1,
-    "wall_us": 664188,
+    "wall_us": 683677,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -304,8 +304,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 1321857561,
-    "alloc_count": 2747544
+    "alloc_bytes": 1357499508,
+    "alloc_count": 2774933
   },
   {
     "class": "arith",
@@ -314,17 +314,17 @@
     "scenario": "tax.arith.n256",
     "ok": true,
     "result_count": 1,
-    "wall_us": 685958,
+    "wall_us": 706515,
     "queries": 2314,
     "candidates_visited": 2314,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 8976,
+      "load_ns": 8917,
       "reduce_ns": 0,
-      "query_ns": 7108056,
-      "codec_ns": 3221795,
+      "query_ns": 7894649,
+      "codec_ns": 3491800,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -332,8 +332,8 @@
       "match_atoms_calls": 2314,
       "interns": 2058
     },
-    "alloc_bytes": 1433972899,
-    "alloc_count": 2904343
+    "alloc_bytes": 1361469978,
+    "alloc_count": 2851000
   },
   {
     "class": "relational",
@@ -342,7 +342,7 @@
     "scenario": "tax.relational.n200",
     "ok": true,
     "result_count": 199,
-    "wall_us": 33262,
+    "wall_us": 33869,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -360,8 +360,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 89677175,
-    "alloc_count": 463646
+    "alloc_bytes": 89686577,
+    "alloc_count": 463631
   },
   {
     "class": "relational",
@@ -370,17 +370,17 @@
     "scenario": "tax.relational.n200",
     "ok": true,
     "result_count": 199,
-    "wall_us": 33392,
+    "wall_us": 34109,
     "queries": 1196,
     "candidates_visited": 399,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 97813,
+      "load_ns": 98079,
       "reduce_ns": 0,
-      "query_ns": 1150506,
-      "codec_ns": 316626,
+      "query_ns": 988597,
+      "codec_ns": 318273,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -388,8 +388,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 90948479,
-    "alloc_count": 468639
+    "alloc_bytes": 89940937,
+    "alloc_count": 465121
   },
   {
     "class": "bulk",
@@ -398,7 +398,7 @@
     "scenario": "tax.bulk.n200",
     "ok": true,
     "result_count": 1,
-    "wall_us": 7911,
+    "wall_us": 8436,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -416,8 +416,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 27127143,
-    "alloc_count": 101689
+    "alloc_bytes": 27128699,
+    "alloc_count": 101707
   },
   {
     "class": "bulk",
@@ -426,17 +426,17 @@
     "scenario": "tax.bulk.n200",
     "ok": true,
     "result_count": 1,
-    "wall_us": 7923,
+    "wall_us": 8408,
     "queries": 5,
     "candidates_visited": 1,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 96624,
+      "load_ns": 100813,
       "reduce_ns": 0,
-      "query_ns": 8285,
-      "codec_ns": 113782,
+      "query_ns": 13836,
+      "codec_ns": 115478,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -444,8 +444,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 27060649,
-    "alloc_count": 103041
+    "alloc_bytes": 27059349,
+    "alloc_count": 103045
   },
   {
     "class": "closure",
@@ -454,7 +454,7 @@
     "scenario": "tax.closure.n200",
     "ok": true,
     "result_count": 1,
-    "wall_us": 7868,
+    "wall_us": 8557,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -472,8 +472,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 27152586,
-    "alloc_count": 100975
+    "alloc_bytes": 27152124,
+    "alloc_count": 100973
   },
   {
     "class": "closure",
@@ -482,17 +482,17 @@
     "scenario": "tax.closure.n200",
     "ok": true,
     "result_count": 1,
-    "wall_us": 7937,
+    "wall_us": 8927,
     "queries": 6,
     "candidates_visited": 7,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 90607,
+      "load_ns": 102773,
       "reduce_ns": 0,
-      "query_ns": 24975,
-      "codec_ns": 92227,
+      "query_ns": 40808,
+      "codec_ns": 98868,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -500,8 +500,8 @@
       "match_atoms_calls": 6,
       "interns": 2
     },
-    "alloc_bytes": 27147613,
-    "alloc_count": 102865
+    "alloc_bytes": 27143084,
+    "alloc_count": 102780
   },
   {
     "class": "relational",
@@ -510,7 +510,7 @@
     "scenario": "tax.relational.n800",
     "ok": true,
     "result_count": 799,
-    "wall_us": 111319,
+    "wall_us": 114949,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -528,8 +528,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 280293499,
-    "alloc_count": 1577174
+    "alloc_bytes": 280383547,
+    "alloc_count": 1577302
   },
   {
     "class": "relational",
@@ -538,17 +538,17 @@
     "scenario": "tax.relational.n800",
     "ok": true,
     "result_count": 799,
-    "wall_us": 112104,
+    "wall_us": 114018,
     "queries": 4796,
     "candidates_visited": 1599,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 359174,
+      "load_ns": 374517,
       "reduce_ns": 0,
-      "query_ns": 4629343,
-      "codec_ns": 1337140,
+      "query_ns": 4056345,
+      "codec_ns": 1331608,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -556,8 +556,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 285525774,
-    "alloc_count": 1597579
+    "alloc_bytes": 281412851,
+    "alloc_count": 1583225
   },
   {
     "class": "bulk",
@@ -566,7 +566,7 @@
     "scenario": "tax.bulk.n800",
     "ok": false,
     "result_count": 0,
-    "wall_us": 10510,
+    "wall_us": 11393,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -584,8 +584,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 29523201,
-    "alloc_count": 123763
+    "alloc_bytes": 29525291,
+    "alloc_count": 123787
   },
   {
     "class": "bulk",
@@ -594,17 +594,17 @@
     "scenario": "tax.bulk.n800",
     "ok": true,
     "result_count": 1,
-    "wall_us": 10353,
+    "wall_us": 11214,
     "queries": 5,
     "candidates_visited": 1,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 394310,
+      "load_ns": 404272,
       "reduce_ns": 0,
-      "query_ns": 17763,
-      "codec_ns": 428825,
+      "query_ns": 16611,
+      "codec_ns": 438170,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -612,8 +612,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 29395985,
-    "alloc_count": 133410
+    "alloc_bytes": 29388459,
+    "alloc_count": 133328
   },
   {
     "class": "closure",
@@ -622,7 +622,7 @@
     "scenario": "tax.closure.n800",
     "ok": true,
     "result_count": 1,
-    "wall_us": 10122,
+    "wall_us": 11052,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -640,8 +640,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 28627705,
-    "alloc_count": 117790
+    "alloc_bytes": 28626437,
+    "alloc_count": 117777
   },
   {
     "class": "closure",
@@ -650,17 +650,17 @@
     "scenario": "tax.closure.n800",
     "ok": true,
     "result_count": 1,
-    "wall_us": 10070,
+    "wall_us": 10995,
     "queries": 6,
     "candidates_visited": 7,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 358697,
+      "load_ns": 381662,
       "reduce_ns": 0,
-      "query_ns": 23526,
-      "codec_ns": 329461,
+      "query_ns": 46810,
+      "codec_ns": 354126,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -668,8 +668,8 @@
       "match_atoms_calls": 6,
       "interns": 2
     },
-    "alloc_bytes": 28552092,
-    "alloc_count": 124769
+    "alloc_bytes": 28547820,
+    "alloc_count": 124753
   },
   {
     "class": "relational",
@@ -678,7 +678,7 @@
     "scenario": "tax.relational.n3200",
     "ok": false,
     "result_count": 0,
-    "wall_us": 19776,
+    "wall_us": 21457,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -696,8 +696,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 41938137,
-    "alloc_count": 216255
+    "alloc_bytes": 41978222,
+    "alloc_count": 216289
   },
   {
     "class": "relational",
@@ -706,17 +706,17 @@
     "scenario": "tax.relational.n3200",
     "ok": true,
     "result_count": 3199,
-    "wall_us": 425107,
+    "wall_us": 430829,
     "queries": 19196,
     "candidates_visited": 6399,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 1482703,
+      "load_ns": 1525063,
       "reduce_ns": 0,
-      "query_ns": 18521985,
-      "codec_ns": 5493151,
+      "query_ns": 15854664,
+      "codec_ns": 5634570,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -724,8 +724,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 1063783493,
-    "alloc_count": 6120000
+    "alloc_bytes": 1047640880,
+    "alloc_count": 6062522
   },
   {
     "class": "bulk",
@@ -734,7 +734,7 @@
     "scenario": "tax.bulk.n3200",
     "ok": false,
     "result_count": 0,
-    "wall_us": 18620,
+    "wall_us": 20346,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -752,8 +752,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 39704594,
-    "alloc_count": 228225
+    "alloc_bytes": 39703548,
+    "alloc_count": 228259
   },
   {
     "class": "bulk",
@@ -762,17 +762,17 @@
     "scenario": "tax.bulk.n3200",
     "ok": true,
     "result_count": 1,
-    "wall_us": 18869,
+    "wall_us": 19815,
     "queries": 5,
     "candidates_visited": 1,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 1613786,
+      "load_ns": 1628938,
       "reduce_ns": 0,
-      "query_ns": 17872,
-      "codec_ns": 1862597,
+      "query_ns": 18425,
+      "codec_ns": 1926866,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -780,8 +780,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 38863937,
-    "alloc_count": 259061
+    "alloc_bytes": 38863464,
+    "alloc_count": 259103
   },
   {
     "class": "closure",
@@ -790,7 +790,7 @@
     "scenario": "tax.closure.n3200",
     "ok": false,
     "result_count": 0,
-    "wall_us": 14971,
+    "wall_us": 16017,
     "queries": 0,
     "candidates_visited": 0,
     "reducer_steps": 0,
@@ -808,8 +808,8 @@
       "match_atoms_calls": 0,
       "interns": 0
     },
-    "alloc_bytes": 32844661,
-    "alloc_count": 152629
+    "alloc_bytes": 32842801,
+    "alloc_count": 152587
   },
   {
     "class": "closure",
@@ -818,17 +818,17 @@
     "scenario": "tax.closure.n3200",
     "ok": true,
     "result_count": 1,
-    "wall_us": 17252,
+    "wall_us": 17631,
     "queries": 6,
     "candidates_visited": 7,
     "reducer_steps": 0,
     "deopts": 0,
     "phases": {
       "parse_ns": 0,
-      "load_ns": 1484243,
+      "load_ns": 1491079,
       "reduce_ns": 0,
-      "query_ns": 24825,
-      "codec_ns": 1402298,
+      "query_ns": 42230,
+      "codec_ns": 1429034,
       "grounded_exec_ns": 0,
       "commit_ns": 0,
       "pump_ns": 0,
@@ -836,7 +836,175 @@
       "match_atoms_calls": 6,
       "interns": 2
     },
-    "alloc_bytes": 34278358,
-    "alloc_count": 214651
+    "alloc_bytes": 34282251,
+    "alloc_count": 214692
+  },
+  {
+    "class": "kb",
+    "scale": 64,
+    "backend": "RG",
+    "scenario": "tax.kb.n64",
+    "ok": true,
+    "result_count": 64,
+    "wall_us": 18285,
+    "queries": 0,
+    "candidates_visited": 0,
+    "reducer_steps": 0,
+    "deopts": 0,
+    "phases": {
+      "parse_ns": 0,
+      "load_ns": 0,
+      "reduce_ns": 0,
+      "query_ns": 0,
+      "codec_ns": 0,
+      "grounded_exec_ns": 0,
+      "commit_ns": 0,
+      "pump_ns": 0,
+      "atoms_inserted": 0,
+      "match_atoms_calls": 0,
+      "interns": 0
+    },
+    "alloc_bytes": 49719373,
+    "alloc_count": 234792
+  },
+  {
+    "class": "kb",
+    "scale": 64,
+    "backend": "RM",
+    "scenario": "tax.kb.n64",
+    "ok": true,
+    "result_count": 64,
+    "wall_us": 23087,
+    "queries": 385,
+    "candidates_visited": 24640,
+    "reducer_steps": 0,
+    "deopts": 0,
+    "phases": {
+      "parse_ns": 0,
+      "load_ns": 39492,
+      "reduce_ns": 0,
+      "query_ns": 6560435,
+      "codec_ns": 115170,
+      "grounded_exec_ns": 0,
+      "commit_ns": 0,
+      "pump_ns": 0,
+      "atoms_inserted": 64,
+      "match_atoms_calls": 24640,
+      "interns": 128
+    },
+    "alloc_bytes": 63981329,
+    "alloc_count": 317520
+  },
+  {
+    "class": "kb",
+    "scale": 128,
+    "backend": "RG",
+    "scenario": "tax.kb.n128",
+    "ok": true,
+    "result_count": 128,
+    "wall_us": 32203,
+    "queries": 0,
+    "candidates_visited": 0,
+    "reducer_steps": 0,
+    "deopts": 0,
+    "phases": {
+      "parse_ns": 0,
+      "load_ns": 0,
+      "reduce_ns": 0,
+      "query_ns": 0,
+      "codec_ns": 0,
+      "grounded_exec_ns": 0,
+      "commit_ns": 0,
+      "pump_ns": 0,
+      "atoms_inserted": 0,
+      "match_atoms_calls": 0,
+      "interns": 0
+    },
+    "alloc_bytes": 82395295,
+    "alloc_count": 419016
+  },
+  {
+    "class": "kb",
+    "scale": 128,
+    "backend": "RM",
+    "scenario": "tax.kb.n128",
+    "ok": true,
+    "result_count": 128,
+    "wall_us": 51763,
+    "queries": 769,
+    "candidates_visited": 98432,
+    "reducer_steps": 0,
+    "deopts": 0,
+    "phases": {
+      "parse_ns": 0,
+      "load_ns": 85701,
+      "reduce_ns": 0,
+      "query_ns": 25423878,
+      "codec_ns": 260777,
+      "grounded_exec_ns": 0,
+      "commit_ns": 0,
+      "pump_ns": 0,
+      "atoms_inserted": 128,
+      "match_atoms_calls": 98432,
+      "interns": 256
+    },
+    "alloc_bytes": 135678234,
+    "alloc_count": 745833
+  },
+  {
+    "class": "kb",
+    "scale": 256,
+    "backend": "RG",
+    "scenario": "tax.kb.n256",
+    "ok": true,
+    "result_count": 256,
+    "wall_us": 67385,
+    "queries": 0,
+    "candidates_visited": 0,
+    "reducer_steps": 0,
+    "deopts": 0,
+    "phases": {
+      "parse_ns": 0,
+      "load_ns": 0,
+      "reduce_ns": 0,
+      "query_ns": 0,
+      "codec_ns": 0,
+      "grounded_exec_ns": 0,
+      "commit_ns": 0,
+      "pump_ns": 0,
+      "atoms_inserted": 0,
+      "match_atoms_calls": 0,
+      "interns": 0
+    },
+    "alloc_bytes": 155161645,
+    "alloc_count": 902372
+  },
+  {
+    "class": "kb",
+    "scale": 256,
+    "backend": "RM",
+    "scenario": "tax.kb.n256",
+    "ok": true,
+    "result_count": 256,
+    "wall_us": 137870,
+    "queries": 1537,
+    "candidates_visited": 393472,
+    "reducer_steps": 0,
+    "deopts": 0,
+    "phases": {
+      "parse_ns": 0,
+      "load_ns": 131570,
+      "reduce_ns": 0,
+      "query_ns": 96983725,
+      "codec_ns": 469477,
+      "grounded_exec_ns": 0,
+      "commit_ns": 0,
+      "pump_ns": 0,
+      "atoms_inserted": 256,
+      "match_atoms_calls": 393472,
+      "interns": 512
+    },
+    "alloc_bytes": 381405462,
+    "alloc_count": 2216801
   }
 ]

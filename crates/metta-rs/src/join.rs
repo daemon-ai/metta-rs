@@ -83,6 +83,12 @@ where
     F: Fn(&Atom) -> BindingsSet,
 {
     let mut acc = BindingsSet::single();
+    // Reused across factors: `next_acc` is swapped with `acc` each round (the
+    // drained `acc` becomes the next empty `next_acc`), and `prevs` is a single
+    // cleared-and-refilled buffer -- so a k-factor join allocates these O(1)
+    // times, not O(k). The fold/merge are unchanged, so the multiset is identical.
+    let mut next_acc = BindingsSet::empty();
+    let mut prevs: Vec<Bindings> = Vec::new();
     let mut max_intermediate = acc.len();
 
     for &i in order {
@@ -90,18 +96,18 @@ where
             break;
         }
         let factor = &factors[i];
-        let prevs: Vec<Bindings> = acc.drain(..).collect();
-        let mut next_acc = BindingsSet::empty();
-        for prev in prevs {
-            let substituted = apply_bindings_to_atom_move(factor.clone(), &prev);
+        prevs.clear();
+        prevs.extend(acc.drain(..)); // `acc` is now empty; reused as next round's `next_acc`
+        for prev in prevs.iter() {
+            let substituted = apply_bindings_to_atom_move(factor.clone(), prev);
             let mut matches = single_query(&substituted);
             for next in matches.drain(..) {
-                for merged in next.merge(&prev) {
+                for merged in next.merge(prev) {
                     next_acc.push(merged);
                 }
             }
         }
-        acc = next_acc;
+        std::mem::swap(&mut acc, &mut next_acc); // acc = results; next_acc = drained-empty buffer
         max_intermediate = max_intermediate.max(acc.len());
     }
 

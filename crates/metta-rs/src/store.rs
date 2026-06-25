@@ -6,7 +6,9 @@
 //! that powers the native indexed query, duplicate accounting, and the grounded
 //! registry.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use hyperon_atom::Atom;
 use pathmap::zipper::{ZipperIteration, ZipperMoving};
@@ -24,6 +26,13 @@ pub struct MorkStore {
     next_occurrence: u64,
     grounded: GroundedRegistry,
     counts: HashMap<u64, usize>,
+    /// Per-namespace memoized decode of the dynamic class (variable rules and
+    /// grounded-bearing atoms), which `single_query` must scan on every call
+    /// (dynamic atoms cannot be byte-pruned). Rebuilt lazily and invalidated on
+    /// any dynamic add/remove, so a read-heavy KB (or a join issuing many probes)
+    /// decodes the dynamic set once instead of once per query. Interior `RefCell`
+    /// lets it refresh under the shared borrow `single_query` holds.
+    dynamic_cache: RefCell<HashMap<u64, Rc<Vec<(Atom, u64)>>>>,
 }
 
 /// Whether `atom` is "dynamic": contains a variable or a grounded atom. Dynamic
@@ -48,6 +57,17 @@ fn contains_grounded(atom: &Atom) -> bool {
     }
 }
 
+/// Whether `atom` contains a variable anywhere. A variable-bearing stored atom
+/// must be re-decoded (re-freshened) on every query, so it disqualifies the
+/// dynamic-candidate cache for its namespace.
+fn has_variable(atom: &Atom) -> bool {
+    match atom {
+        Atom::Variable(_) => true,
+        Atom::Expression(e) => e.children().iter().any(has_variable),
+        _ => false,
+    }
+}
+
 impl MorkStore {
     /// Create an empty store.
     pub fn new() -> Self {
@@ -64,18 +84,33 @@ impl MorkStore {
     /// Add `atom` to `namespace`. Each call stores a fresh occurrence, so
     /// duplicates accumulate exactly like Hyperon's `GroundingSpace`.
     pub fn add(&mut self, namespace: u64, atom: &Atom) -> Result<()> {
+        let dynamic = is_dynamic(atom);
         let encoded = codec::encode(atom, &mut self.grounded)?;
-        let class = namespace::class_for(is_dynamic(atom));
+        let class = namespace::class_for(dynamic);
         let occurrence = self.allocate_occurrence();
         let key = namespace::key(namespace, class, encoded.as_bytes(), occurrence);
         self.trie.insert(key, ());
         *self.counts.entry(namespace).or_insert(0) += 1;
+        if dynamic {
+            self.invalidate_dynamic_cache(namespace);
+        }
         Ok(())
+    }
+
+    /// Drop the memoized dynamic-candidate set for `namespace` (it changed).
+    fn invalidate_dynamic_cache(&mut self, namespace: u64) {
+        self.dynamic_cache.borrow_mut().remove(&namespace);
     }
 
     /// Remove one occurrence of `atom` from `namespace`. Returns whether an
     /// occurrence was found and removed.
     pub fn remove(&mut self, namespace: u64, atom: &Atom) -> Result<bool> {
+        // Any dynamic removal changes the memoized dynamic set; invalidate up
+        // front (over-invalidation only forces a lazy rebuild and is harmless).
+        if is_dynamic(atom) {
+            self.invalidate_dynamic_cache(namespace);
+        }
+
         // Grounded atoms encode per-instance, so they can't be byte-located;
         // scan the dynamic class and match by Hyperon equality (live value).
         if contains_grounded(atom) {
@@ -249,6 +284,39 @@ impl MorkStore {
     /// may match by its live value, even where the bytes differ.)
     pub fn dynamic_candidates(&self, namespace: u64) -> Result<Vec<(Atom, u64)>> {
         self.atoms_under(namespace, CLASS_DYNAMIC, &[])
+    }
+
+    /// Memoized [`Self::dynamic_candidates`]: returns a shared `Rc` to the decoded
+    /// dynamic set for `namespace`, so a join (many probes) or a read-heavy KB
+    /// pays the decode once, not once per query.
+    ///
+    /// Soundness -- two constraints:
+    /// - **Variable freshening.** [`codec::decode`] alpha-renames each stored
+    ///   variable to a globally-unique instance *per call*, exactly as
+    ///   `GroundingSpace` re-renames stored atoms on every query; reusing a
+    ///   decoded variable-bearing atom across queries would share variable
+    ///   instances and cause capture. So the cache is used **only when the
+    ///   dynamic class is entirely variable-free** (e.g. grounded-valued KB
+    ///   facts -- the regime this targets). A namespace holding any
+    ///   variable-bearing dynamic atom (a stored `(= (f $x) ..)` rule) falls back
+    ///   to a fresh decode every call, preserving per-query freshening.
+    /// - **Live groundeds.** A cached var-free atom may carry a mutable grounded
+    ///   (`State`); the decoded atom shares the grounded `Rc`, so an in-place
+    ///   `change-state!` is reflected, and add/remove (the only structural
+    ///   changes) invalidate the entry.
+    pub fn dynamic_candidates_cached(&self, namespace: u64) -> Result<Rc<Vec<(Atom, u64)>>> {
+        if let Some(cached) = self.dynamic_cache.borrow().get(&namespace) {
+            return Ok(Rc::clone(cached));
+        }
+        let built = self.atoms_under(namespace, CLASS_DYNAMIC, &[])?;
+        let cacheable = !built.iter().any(|(atom, _)| has_variable(atom));
+        let built = Rc::new(built);
+        if cacheable {
+            self.dynamic_cache
+                .borrow_mut()
+                .insert(namespace, Rc::clone(&built));
+        }
+        Ok(built)
     }
 
     /// Raw encoded atom bytes (no decode, occurrence suffix stripped) of indexed

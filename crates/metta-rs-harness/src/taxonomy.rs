@@ -108,8 +108,29 @@ pub fn closure(n: u64) -> SourceScenario {
     }
 }
 
+/// Agent-memory / KB regime: `n` grounded-valued facts `(rec kI I)` -- each
+/// carries a grounded integer, so it lands in the always-candidate dynamic class
+/// -- plus a self-join probe. Because dynamic atoms cannot be byte-pruned, every
+/// probe scans the whole dynamic set; the join issues `n` probes, so a naive
+/// `single_query` re-decodes the dynamic class `O(n)` times (the cost the T3
+/// dynamic-candidate cache removes). Distinct values keep the result a clean
+/// `n` (each fact pairs only with itself) rather than a quadratic blow-up.
+pub fn kb(n: u64) -> SourceScenario {
+    let mut src = String::new();
+    for i in 0..n {
+        src.push_str(&format!("(rec k{i} {i})\n"));
+    }
+    src.push_str("!(match &self (, (rec $a $v) (rec $b $v)) (pair $a $b))\n");
+    SourceScenario {
+        id: format!("tax.kb.n{n}"),
+        seed: 0,
+        source: src,
+        expected_count: Some(n as usize),
+    }
+}
+
 /// Build the full taxonomy at the given scales (recursion/arith use the small
-/// scale set; relational/bulk/closure use the large one).
+/// scale set; relational/bulk/closure/kb use the large one).
 pub fn taxonomy(small: &[u64], large: &[u64]) -> Vec<Workload> {
     let mut out = Vec::new();
     for &n in small {
@@ -120,6 +141,13 @@ pub fn taxonomy(small: &[u64], large: &[u64]) -> Vec<Workload> {
         out.push(Workload { class: "relational", scale: n, scenario: relational(n) });
         out.push(Workload { class: "bulk", scale: n, scenario: bulk(n) });
         out.push(Workload { class: "closure", scale: n, scenario: closure(n) });
+    }
+    // The dynamic-KB self-join is O(n^2) in `match_atoms` (an unprunable dynamic
+    // class joined against itself), so it uses its own modest scales: large
+    // enough to show the cache holding the codec/decode cost flat while the
+    // match cost is Hyperon-side, small enough to keep the gate tractable.
+    for &n in &[64u64, 128, 256] {
+        out.push(Workload { class: "kb", scale: n, scenario: kb(n) });
     }
     out
 }
