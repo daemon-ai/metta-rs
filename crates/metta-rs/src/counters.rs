@@ -29,6 +29,13 @@ thread_local! {
     static ATOMS_INSERTED: Cell<u64> = const { Cell::new(0) };
     static MATCH_ATOMS_CALLS: Cell<u64> = const { Cell::new(0) };
     static INTERNS: Cell<u64> = const { Cell::new(0) };
+
+    // --- tier-policy gate (T0) ---
+    // In-MORK reduction attempts skipped by the static cost gate, and attempts
+    // aborted by the wall-clock deadline backstop. Both prove the reducer never
+    // pays the fine-grained pump tax.
+    static GATE_PREEMPTS: Cell<u64> = const { Cell::new(0) };
+    static DEADLINE_DEOPTS: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Pipeline phases attributed by the profiler.
@@ -161,6 +168,16 @@ pub fn record_intern() {
     INTERNS.with(|c| c.set(c.get().saturating_add(1)));
 }
 
+/// Record one in-MORK reduction attempt skipped by the static cost gate.
+pub fn record_gate_preempt() {
+    GATE_PREEMPTS.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// Record one in-MORK reduction aborted by the wall-clock deadline backstop.
+pub fn record_deadline_deopt() {
+    DEADLINE_DEOPTS.with(|c| c.set(c.get().saturating_add(1)));
+}
+
 /// A snapshot of the thread-local counters.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct QueryCounters {
@@ -177,6 +194,10 @@ pub struct QueryCounters {
     /// Largest intermediate accumulator size seen across those joins (the proof
     /// that selectivity ordering keeps intermediates small).
     pub join_max_intermediate: u64,
+    /// In-MORK reduction attempts skipped by the static cost gate (T0).
+    pub gate_preempts: u64,
+    /// In-MORK reductions aborted by the wall-clock deadline backstop (T0).
+    pub deadline_deopts: u64,
 }
 
 /// Reset the thread-local counters to zero (including phase timers).
@@ -187,6 +208,8 @@ pub fn reset() {
     NATIVE_FALLBACK.with(|c| c.set(0));
     JOINS.with(|c| c.set(0));
     JOIN_MAX_INTERMEDIATE.with(|c| c.set(0));
+    GATE_PREEMPTS.with(|c| c.set(0));
+    DEADLINE_DEOPTS.with(|c| c.set(0));
     reset_phases();
 }
 
@@ -199,6 +222,8 @@ pub fn snapshot() -> QueryCounters {
         native_fallback: NATIVE_FALLBACK.with(|c| c.get()),
         joins: JOINS.with(|c| c.get()),
         join_max_intermediate: JOIN_MAX_INTERMEDIATE.with(|c| c.get()),
+        gate_preempts: GATE_PREEMPTS.with(|c| c.get()),
+        deadline_deopts: DEADLINE_DEOPTS.with(|c| c.get()),
     }
 }
 

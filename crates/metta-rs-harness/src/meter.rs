@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static ALLOCATED: AtomicUsize = AtomicUsize::new(0);
 static DEALLOCATED: AtomicUsize = AtomicUsize::new(0);
 static PEAK_LIVE: AtomicUsize = AtomicUsize::new(0);
+static ALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 // The inner allocator the counter delegates to. jemalloc (behind the `jemalloc`
 // feature) only affects RSS/fragmentation, not the counted *requested* bytes.
@@ -26,6 +27,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
         let ptr = INNER.alloc(layout);
         if !ptr.is_null() {
             let allocated = ALLOCATED.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
+            ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
             let live = allocated.saturating_sub(DEALLOCATED.load(Ordering::Relaxed));
             PEAK_LIVE.fetch_max(live, Ordering::Relaxed);
         }
@@ -43,6 +45,18 @@ pub fn live_bytes() -> usize {
     ALLOCATED
         .load(Ordering::Relaxed)
         .saturating_sub(DEALLOCATED.load(Ordering::Relaxed))
+}
+
+/// Cumulative bytes requested since process start (never decreases). The delta
+/// across a unit of work is a deterministic, host-independent allocation budget
+/// metric for the acceptance gate.
+pub fn total_allocated_bytes() -> usize {
+    ALLOCATED.load(Ordering::Relaxed)
+}
+
+/// Cumulative number of allocations since process start (never decreases).
+pub fn total_allocations() -> usize {
+    ALLOC_COUNT.load(Ordering::Relaxed)
 }
 
 /// Reset the peak-live watermark to the current live byte count.

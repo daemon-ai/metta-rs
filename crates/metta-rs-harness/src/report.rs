@@ -53,6 +53,16 @@ pub fn percentile(samples: &[u64], p: f64) -> u64 {
     sorted[rank]
 }
 
+/// Whether `current` is within budget of `baseline`: `current <= baseline * (1 + tol)`.
+/// A non-positive or non-finite `baseline` is treated as "no budget" (always
+/// passes), so first-seen cells never spuriously regress.
+pub fn within_budget(baseline: f64, current: f64, tol: f64) -> bool {
+    if baseline <= 0.0 || !baseline.is_finite() {
+        return true;
+    }
+    current <= baseline * (1.0 + tol)
+}
+
 /// Least-squares slope of log(latency) vs log(n): the scaling exponent beta in
 /// `latency ~ a * n^beta`. Needs at least two distinct sizes.
 pub fn fit_scaling_exponent(samples: &[(f64, f64)]) -> Option<f64> {
@@ -95,5 +105,12 @@ mod tests {
         let samples = vec![(10.0, 10.0), (100.0, 100.0), (1000.0, 1000.0)];
         let beta = fit_scaling_exponent(&samples).unwrap();
         assert!((beta - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn budget_tolerates_within_band_and_flags_excess() {
+        assert!(within_budget(100.0, 120.0, 0.25)); // +20% within 25% tol
+        assert!(!within_budget(100.0, 130.0, 0.25)); // +30% exceeds 25% tol
+        assert!(within_budget(0.0, 999.0, 0.25)); // no baseline => pass
     }
 }

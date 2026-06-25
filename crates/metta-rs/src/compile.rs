@@ -74,6 +74,10 @@ pub struct MorkProgram {
     max_rule_arity: usize,
     /// Encoded self-perpetuating driver exec.
     driver: Vec<u8>,
+    /// Whether any rule's RHS calls a defined head (structural recursion/descent).
+    /// The tier policy (T0) uses this to keep fine-grained recursion off the
+    /// in-MORK path, where it is prohibitively slow (Sec 13.2).
+    recursive: bool,
 }
 
 impl MorkProgram {
@@ -121,7 +125,15 @@ impl MorkProgram {
             normalize_facts,
             max_rule_arity,
             driver: build_driver(),
+            recursive: program_is_recursive(equations),
         }
+    }
+
+    /// Whether the program contains structural recursion/descent (a rule whose
+    /// RHS calls a defined head). The tier policy keeps such programs off the
+    /// in-MORK path beyond shallow inputs.
+    pub fn has_recursive_rules(&self) -> bool {
+        self.recursive
     }
 
     /// Reduce `expr_atom` in the kernel, or deopt. `budget.max_steps` caps the
@@ -179,6 +191,17 @@ impl MorkProgram {
         let exec_pfx = exec_prefix();
         let mut total = 0u64;
         loop {
+            // Wall-clock deadline backstop (T0): abort any reduction that runs
+            // long instead of grinding to the step cap (Sec 13.2: fine-grained
+            // recursion completed within max_steps yet took seconds).
+            if let Some(deadline) = budget.deadline {
+                if std::time::Instant::now() >= deadline {
+                    crate::counters::record_deadline_deopt();
+                    return ReduceOutcome::Deopt(DeoptReason::Unsupported(
+                        "reduction deadline exceeded".into(),
+                    ));
+                }
+            }
             // One enumeration per round, shared by the stability count and inject.
             let paths = kernel.paths();
             let before = paths.iter().filter(|p| !p.starts_with(&exec_pfx)).count();
@@ -569,6 +592,41 @@ fn max_expr_arity(atom: &Atom) -> usize {
     }
 }
 
+/// The leading symbol of an expression (`(head ...)`), if any.
+fn expr_head(atom: &Atom) -> Option<&str> {
+    if let Atom::Expression(e) = atom {
+        if let Some(Atom::Symbol(s)) = e.children().first() {
+            return Some(s.name());
+        }
+    }
+    None
+}
+
+/// Whether `atom` contains, anywhere, an application of one of `heads`.
+fn calls_defined_head(atom: &Atom, heads: &HashSet<&str>) -> bool {
+    if let Atom::Expression(e) = atom {
+        if let Some(h) = expr_head(atom) {
+            if heads.contains(h) {
+                return true;
+            }
+        }
+        return e.children().iter().any(|c| calls_defined_head(c, heads));
+    }
+    false
+}
+
+/// Whether the program is structurally recursive: some rule's RHS calls a head
+/// that is itself defined by an equation (self- or mutual recursion / descent).
+fn program_is_recursive(equations: &[(Atom, Atom)]) -> bool {
+    let heads: HashSet<&str> = equations.iter().filter_map(|(l, _)| expr_head(l)).collect();
+    if heads.is_empty() {
+        return false;
+    }
+    equations
+        .iter()
+        .any(|(_, rhs)| calls_defined_head(rhs, &heads))
+}
+
 /// The self-perpetuating driver:
 /// `(exec drive (, ((step $r) $pat $tpl) (exec drive $dp $dt))
 ///              (, (exec $r $pat $tpl)   (exec drive $dp $dt)))`.
@@ -899,5 +957,43 @@ mod tests {
             p.reduce(&input, &Budget::unbounded(), &DeoptHost),
             ReduceOutcome::Deopt(_)
         ));
+    }
+
+    #[test]
+    fn classifies_recursive_vs_flat() {
+        // `count` descends under `S` -> recursive; `id` does not -> flat.
+        let recursive = MorkProgram::compile(&[
+            rule(Atom::expr([Atom::sym("count"), Atom::sym("Z")]), Atom::sym("Z")),
+            rule(
+                Atom::expr([Atom::sym("count"), Atom::expr([Atom::sym("S"), Atom::var("n")])]),
+                Atom::expr([Atom::sym("S"), Atom::expr([Atom::sym("count"), Atom::var("n")])]),
+            ),
+        ]);
+        assert!(recursive.has_recursive_rules());
+
+        let flat = MorkProgram::compile(&[rule(
+            Atom::expr([Atom::sym("id"), Atom::var("x")]),
+            Atom::var("x"),
+        )]);
+        assert!(!flat.has_recursive_rules());
+    }
+
+    #[test]
+    fn deadline_backstop_deopts() {
+        // A deadline already in the past forces a deopt on the first pump round,
+        // and bumps the deadline-deopt counter (the T0 backstop).
+        let p = MorkProgram::compile(&[rule(
+            Atom::expr([Atom::sym("count"), Atom::expr([Atom::sym("S"), Atom::var("n")])]),
+            Atom::expr([Atom::sym("S"), Atom::expr([Atom::sym("count"), Atom::var("n")])]),
+        )]);
+        crate::counters::reset();
+        let budget = Budget {
+            max_steps: 1_000_000,
+            max_results: usize::MAX,
+            deadline: Some(std::time::Instant::now()),
+        };
+        let outcome = p.reduce(&Atom::expr([Atom::sym("count"), s(6)]), &budget, &DeoptHost);
+        assert!(matches!(outcome, ReduceOutcome::Deopt(_)));
+        assert_eq!(crate::counters::snapshot().deadline_deopts, 1);
     }
 }

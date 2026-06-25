@@ -25,6 +25,37 @@ use hyperon_space::{DynSpace, SpaceMut};
 use metta_rs::compile::{MorkProgram, ReduceOutcome};
 #[cfg(feature = "reducer")]
 use metta_rs::reducer::{HostCall, HostOutcome, SpaceOp};
+#[cfg(feature = "reducer")]
+use std::time::{Duration, Instant};
+
+/// Cost-aware tier policy (T0): never attempt in-MORK reduction of a
+/// structurally recursive program on an input deeper than this. Fine-grained
+/// recursion is 27-440x slower in-MORK (Sec 13.2); since there is no measured
+/// fine-grained in-MORK win, pre-empting it is essentially free.
+///
+/// Chosen above the deepest in-MORK-friendly corpus descent input (depth 5,
+/// `gnd.sum-list`) and below where the recursion blow-up bites (depth ~9,
+/// recursion n=8 already ~300 ms); the deadline backstop covers the gap.
+#[cfg(feature = "reducer")]
+const GATE_MAX_DEPTH: usize = 8;
+
+/// Wall-clock backstop for any heavy shape the static depth gate does not catch
+/// (e.g. a shallow but explosively nondeterministic program). The depth gate is
+/// the primary mechanism; this is a coarse "clearly broken" cutoff, so it is
+/// deliberately generous -- legitimate in-MORK descent is sub-millisecond in
+/// release and well under a second in debug, so 10s only ever trips on a true
+/// blow-up, never on correct work.
+#[cfg(feature = "reducer")]
+const GATE_DEADLINE: Duration = Duration::from_secs(10);
+
+/// Maximum expression nesting depth of `atom` (leaves are depth 0).
+#[cfg(feature = "reducer")]
+fn atom_depth(atom: &Atom) -> usize {
+    match atom {
+        Atom::Expression(e) => 1 + e.children().iter().map(atom_depth).max().unwrap_or(0),
+        _ => 0,
+    }
+}
 
 /// The host policy for in-MORK grounded ops (Phase 10.4): execute pure ops
 /// (arithmetic/comparison/bool) directly, defer `add-atom`/`remove-atom` on
@@ -194,10 +225,17 @@ impl<'a> TieredReducer<'a> {
     pub fn evaluate(&self, expr: Atom) -> BangOutcome {
         #[cfg(feature = "reducer")]
         if let Some(program) = &self.program {
+            // Static cost gate: keep fine-grained recursion off the in-MORK path
+            // (correctness-neutral -- the reference still produces the result).
+            if program.has_recursive_rules() && atom_depth(&expr) > GATE_MAX_DEPTH {
+                metta_rs::counters::record_gate_preempt();
+                let results = self.reference.evaluate(expr);
+                return BangOutcome { results, deopted: true };
+            }
             let budget = Budget {
                 max_steps: 100_000,
                 max_results: usize::MAX,
-                deadline: None,
+                deadline: Some(Instant::now() + GATE_DEADLINE),
             };
             let host = StdHost {
                 space: self.reference.metta.module_space(ModId::TOP),
