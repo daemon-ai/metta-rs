@@ -11,12 +11,70 @@
 //! 5-byte sentinel symbol `[0xFF, id_le_0..4]`. `0xFF` is never a valid UTF-8
 //! byte, so it can never collide with a real symbol name.
 
+use std::cell::RefCell;
+
 use hyperon_atom::{Atom, VariableAtom};
 use mork_expr::{byte_item, item_byte, Tag};
 
 use crate::counters;
 use crate::error::{MorkError, Result};
 use crate::grounded::GroundedRegistry;
+
+thread_local! {
+    /// Pool of reusable `(bytes, vars)` buffers for query encoding, so the
+    /// per-`single_query` `encode_query_bytes` does not re-allocate on the hot
+    /// path (one `single_query` runs per join probe -- tens of thousands at
+    /// scale). Buffers are returned to the pool on [`QueryScratch`] drop.
+    static QUERY_SCRATCH_POOL: RefCell<Vec<(Vec<u8>, Vec<VariableAtom>)>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+/// RAII-pooled scratch for encoding a query pattern to `mork_expr` bytes. Holds
+/// `(bytes, vars)` borrowed from a thread-local pool; on drop the buffers are
+/// cleared-on-reuse and returned, so repeated encodes reuse the same capacity.
+pub struct QueryScratch {
+    bytes: Vec<u8>,
+    vars: Vec<VariableAtom>,
+}
+
+impl QueryScratch {
+    /// Encode `query` into pooled buffers (0-based `VarRef`, as [`encode_query_bytes`]).
+    pub fn encode(query: &Atom) -> Result<Self> {
+        let _t = counters::enter(counters::Phase::Codec);
+        let (mut bytes, mut vars) = QUERY_SCRATCH_POOL
+            .with(|p| p.borrow_mut().pop())
+            .unwrap_or_default();
+        bytes.clear();
+        vars.clear();
+        let mut scratch = GroundedRegistry::new();
+        match encode_query_inner(query, &mut bytes, &mut vars, &mut scratch) {
+            Ok(()) => Ok(QueryScratch { bytes, vars }),
+            Err(e) => {
+                // Return the buffers to the pool even on failure.
+                QUERY_SCRATCH_POOL.with(|p| p.borrow_mut().push((bytes, vars)));
+                Err(e)
+            }
+        }
+    }
+
+    /// The encoded query bytes.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The query's distinct variables in encode order.
+    pub fn vars(&self) -> &[VariableAtom] {
+        &self.vars
+    }
+}
+
+impl Drop for QueryScratch {
+    fn drop(&mut self) {
+        let bytes = std::mem::take(&mut self.bytes);
+        let vars = std::mem::take(&mut self.vars);
+        QUERY_SCRATCH_POOL.with(|p| p.borrow_mut().push((bytes, vars)));
+    }
+}
 
 /// Maximum value representable in a compact tag payload.
 pub const MAX_TAG_VALUE: usize = 63;

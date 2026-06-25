@@ -16,12 +16,21 @@
 //! [`crate::store`]), so the byte encoding of a grounded is never used to prune a
 //! query -- matching is always confirmed by Hyperon's matcher on the live value.
 
+use std::collections::HashMap;
+
 use hyperon_atom::Atom;
 
 /// Maps grounded-atom occurrences to distinct u32 ids and back.
 #[derive(Debug, Default, Clone)]
 pub struct GroundedRegistry {
     entries: Vec<Atom>,
+    /// Value-dedup index for [`Self::intern_dedup`]: `to_string()` key -> candidate
+    /// ids whose entries stringify equally. Makes dedup O(1) in the common case
+    /// (distinct values -> singleton buckets) instead of an O(n) scan, while
+    /// equality is still confirmed with `==`, preserving exact `PartialEq`
+    /// semantics on Display collisions. Only populated by `intern_dedup`; the
+    /// store path uses the non-deduping `intern` and never consults it.
+    dedup_index: HashMap<String, Vec<u32>>,
 }
 
 impl GroundedRegistry {
@@ -48,10 +57,17 @@ impl GroundedRegistry {
     /// to preserve per-occurrence identity of mutable groundeds (`State`), which
     /// the reducer never mutates in-MORK (those ops deopt).
     pub fn intern_dedup(&mut self, atom: &Atom) -> u32 {
-        if let Some(pos) = self.entries.iter().position(|e| e == atom) {
-            return pos as u32;
+        let key = atom.to_string();
+        if let Some(ids) = self.dedup_index.get(&key) {
+            for &id in ids {
+                if &self.entries[id as usize] == atom {
+                    return id;
+                }
+            }
         }
-        self.intern(atom)
+        let id = self.intern(atom);
+        self.dedup_index.entry(key).or_default().push(id);
+        id
     }
 
     /// Recover the grounded atom registered under `id`.

@@ -83,72 +83,74 @@ impl MorkSpace {
     fn single_query(&self, query: &Atom) -> BindingsSet {
         // Native indexed query: descend the trie to the query's ground prefix,
         // then confirm indexed (ground) candidates by structural byte-unification
-        // and dynamic candidates with Hyperon's matcher.
+        // and dynamic candidates with Hyperon's matcher. Indexed candidates are
+        // streamed (one reused byte buffer, no per-candidate allocation).
         let store = self.store.borrow();
-        let (indexed, dynamic) = match store.query_candidates_split(self.namespace, query) {
-            Ok(split) => split,
-            Err(err) => {
-                log::warn!("MorkSpace::single_query: enumeration failed: {err}");
-                return BindingsSet::empty();
-            }
-        };
-
-        crate::counters::record_query((indexed.len() + dynamic.len()) as u64);
+        let g = store.grounded();
 
         let query_vars: HashSet<&VariableAtom> =
             query.iter().filter_type::<&VariableAtom>().collect();
+        // A ground query binds nothing on the native (ground-candidate) path, so
+        // its bindings are already empty -- narrowing is a no-op there and can be
+        // skipped. The dynamic/`match_atoms` path still narrows (a stored
+        // variable rule does bind, and those bindings must be dropped).
+        let ground_query = query_vars.is_empty();
 
         let mut result = BindingsSet::empty();
+        let mut candidate_count = 0u64;
 
         // Indexed (fully-ground) candidates: native byte-unification, with a
         // per-candidate fallback to decode + `match_atoms` if native matching
         // cannot complete soundly (or the query is not byte-encodable).
-        match crate::codec::encode_query_bytes(query) {
-            Ok((query_bytes, query_var_order)) => {
-                for cand_bytes in &indexed {
-                    match native::native_match(
-                        &query_bytes,
-                        &query_var_order,
-                        cand_bytes,
-                        store.grounded(),
-                    ) {
+        match crate::codec::QueryScratch::encode(query) {
+            Ok(scratch) => {
+                store.for_each_indexed_candidate(self.namespace, query, |cand_bytes| {
+                    candidate_count += 1;
+                    match native::native_match(scratch.bytes(), scratch.vars(), cand_bytes, g) {
                         NativeOutcome::Matched(bindings) => {
                             crate::counters::record_native(true);
-                            result.push(bindings.narrow_vars(&query_vars));
+                            if ground_query {
+                                result.push(bindings);
+                            } else {
+                                result.push(bindings.narrow_vars(&query_vars));
+                            }
                         }
                         NativeOutcome::NoMatch => {
                             crate::counters::record_native(true);
                         }
                         NativeOutcome::Unsupported => {
                             crate::counters::record_native(false);
-                            confirm_decoded(
-                                cand_bytes,
-                                query,
-                                &query_vars,
-                                store.grounded(),
-                                &mut result,
-                            );
+                            confirm_decoded(cand_bytes, query, &query_vars, g, &mut result);
                         }
                     }
-                }
+                });
             }
             Err(err) => {
                 log::debug!("MorkSpace::single_query: query not encodable ({err}); decoding indexed candidates");
-                for cand_bytes in &indexed {
+                store.for_each_indexed_candidate(self.namespace, query, |cand_bytes| {
+                    candidate_count += 1;
                     crate::counters::record_native(false);
-                    confirm_decoded(cand_bytes, query, &query_vars, store.grounded(), &mut result);
-                }
+                    confirm_decoded(cand_bytes, query, &query_vars, g, &mut result);
+                });
             }
         }
 
         // Dynamic candidates (stored variables or groundeds): always confirmed
         // by Hyperon's matcher on the decoded atom / live grounded value.
-        for (entry, _occurrence) in &dynamic {
-            counters::record_match_atoms();
-            for bindings in match_atoms(entry, query) {
-                result.push(bindings.narrow_vars(&query_vars));
+        match store.dynamic_candidates(self.namespace) {
+            Ok(dynamic) => {
+                for (entry, _occurrence) in &dynamic {
+                    candidate_count += 1;
+                    counters::record_match_atoms();
+                    for bindings in match_atoms(entry, query) {
+                        result.push(bindings.narrow_vars(&query_vars));
+                    }
+                }
             }
+            Err(err) => log::warn!("MorkSpace::single_query: dynamic enumeration failed: {err}"),
         }
+
+        crate::counters::record_query(candidate_count);
         result
     }
 }

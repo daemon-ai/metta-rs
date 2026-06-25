@@ -160,27 +160,27 @@ impl MorkStore {
 
     /// Decode stored atoms of one `class` whose encoding begins with `prefix`,
     /// by descending the read zipper to `ns ++ class ++ prefix` (no full scan).
+    ///
+    /// Decodes inline within the zipper walk, reusing a single `encoded` scratch
+    /// buffer across candidates (the read zipper borrows `self.trie` and `decode`
+    /// borrows `self.grounded` -- disjoint shared borrows), so there is no
+    /// per-candidate `Vec` churn beyond the decoded atom itself.
     pub fn atoms_under(&self, namespace: u64, class: u8, prefix: &[u8]) -> Result<Vec<(Atom, u64)>> {
         let mut root = namespace::class_prefix(namespace, class);
         root.extend_from_slice(prefix);
 
-        let mut suffixes: Vec<Vec<u8>> = Vec::new();
-        {
-            let mut zipper = self.trie.read_zipper_at_borrowed_path(&root);
-            while zipper.to_next_val() {
-                suffixes.push(zipper.path().to_vec());
-            }
-        }
-
-        let mut out = Vec::with_capacity(suffixes.len());
-        for suffix in &suffixes {
+        let mut out: Vec<(Atom, u64)> = Vec::new();
+        let mut encoded: Vec<u8> = Vec::new();
+        let mut zipper = self.trie.read_zipper_at_borrowed_path(&root);
+        while zipper.to_next_val() {
+            let suffix = zipper.path();
             // `suffix` = remainder of the encoded atom ++ fixed-width occurrence.
             if suffix.len() < namespace::ID_WIDTH {
                 continue;
             }
             let split = suffix.len() - namespace::ID_WIDTH;
             let occurrence = u64::from_be_bytes(suffix[split..].try_into().unwrap());
-            let mut encoded = Vec::with_capacity(prefix.len() + split);
+            encoded.clear();
             encoded.extend_from_slice(prefix);
             encoded.extend_from_slice(&suffix[..split]);
             let atom = codec::decode(&encoded, &self.grounded)?;
@@ -218,6 +218,37 @@ impl MorkStore {
         let indexed = self.indexed_candidate_bytes(namespace, &prefix.bytes);
         let dynamic = self.atoms_under(namespace, CLASS_DYNAMIC, &[])?;
         Ok((indexed, dynamic))
+    }
+
+    /// Stream the raw encoded bytes of each indexed candidate for `query` to `f`,
+    /// reusing a single scratch buffer (no `Vec<Vec<u8>>`, no per-candidate
+    /// allocation). The bytes passed to `f` are valid only for that call. This is
+    /// the allocation-lean path used by [`crate::space::MorkSpace::single_query`].
+    pub fn for_each_indexed_candidate(&self, namespace: u64, query: &Atom, mut f: impl FnMut(&[u8])) {
+        let prefix = codec::encode_query_prefix(query, &self.grounded);
+        let mut root = namespace::class_prefix(namespace, CLASS_INDEXED);
+        root.extend_from_slice(&prefix.bytes);
+
+        let mut encoded: Vec<u8> = Vec::new();
+        let mut zipper = self.trie.read_zipper_at_borrowed_path(&root);
+        while zipper.to_next_val() {
+            let suffix = zipper.path();
+            if suffix.len() < namespace::ID_WIDTH {
+                continue;
+            }
+            let split = suffix.len() - namespace::ID_WIDTH;
+            encoded.clear();
+            encoded.extend_from_slice(&prefix.bytes);
+            encoded.extend_from_slice(&suffix[..split]);
+            f(&encoded);
+        }
+    }
+
+    /// Every dynamic-class atom in `namespace`, decoded (with occurrence id), for
+    /// `match_atoms` confirmation. (A variable rule may unify, or a grounded atom
+    /// may match by its live value, even where the bytes differ.)
+    pub fn dynamic_candidates(&self, namespace: u64) -> Result<Vec<(Atom, u64)>> {
+        self.atoms_under(namespace, CLASS_DYNAMIC, &[])
     }
 
     /// Raw encoded atom bytes (no decode, occurrence suffix stripped) of indexed

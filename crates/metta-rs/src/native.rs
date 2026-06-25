@@ -27,6 +27,7 @@
 //! Dynamic candidates (stored variables or groundeds) must stay on
 //! `match_atoms`; this module is never invoked for them.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use hyperon_atom::matcher::Bindings;
@@ -40,6 +41,15 @@ use crate::grounded::GroundedRegistry;
 const QUERY_ENV: u8 = 0;
 /// Environment id for the stored-candidate side passed to `unify`.
 const CANDIDATE_ENV: u8 = 1;
+
+thread_local! {
+    /// Pool of reusable unification stacks, so the per-candidate `native_match`
+    /// does not allocate a fresh `Vec` per indexed candidate (tens of thousands
+    /// at join scale). `unify` drains the stack, so a returned buffer holds no
+    /// dangling `ExprEnv` pointers between uses.
+    static UNIFY_STACK_POOL: RefCell<Vec<Vec<(ExprEnv, ExprEnv)>>> =
+        const { RefCell::new(Vec::new()) };
+}
 
 /// Outcome of matching a query against a single ground candidate.
 #[derive(Debug)]
@@ -78,12 +88,21 @@ pub fn native_match(
         ptr: candidate_bytes.as_ptr().cast_mut(),
     };
 
-    let mut stack: Vec<(ExprEnv, ExprEnv)> = vec![(
+    let mut stack = UNIFY_STACK_POOL
+        .with(|p| p.borrow_mut().pop())
+        .unwrap_or_default();
+    stack.clear();
+    stack.push((
         ExprEnv::new(QUERY_ENV, query_expr),
         ExprEnv::new(CANDIDATE_ENV, candidate_expr),
-    )];
+    ));
 
-    let bindings_map: BTreeMap<(u8, u8), ExprEnv> = match unify(&mut stack) {
+    let unified = unify(&mut stack);
+    // `unify` drains `stack`; return the (now empty) buffer to the pool for reuse.
+    stack.clear();
+    UNIFY_STACK_POOL.with(|p| p.borrow_mut().push(stack));
+
+    let bindings_map: BTreeMap<(u8, u8), ExprEnv> = match unified {
         Ok(map) => map,
         Err(UnificationFailure::Difference(..)) => return NativeOutcome::NoMatch,
         // Occurs/MaxIter should not arise for a ground candidate; defer to the
