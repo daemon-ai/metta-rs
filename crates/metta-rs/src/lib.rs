@@ -41,6 +41,12 @@ pub mod kernel_adapter;
 #[cfg(feature = "reducer")]
 pub mod compile;
 
+/// In-MORK bulk relational derivation (set-at-a-time forward-chaining), e.g.
+/// transitive closure -- the regime where in-MORK execution beats the reference
+/// (T5).
+#[cfg(feature = "reducer")]
+pub mod derive;
+
 /// Version of the adapter API.
 pub const ADAPTER_API_VERSION: &str = env!("CARGO_PKG_VERSION");
 
