@@ -104,7 +104,7 @@ impl MorkSpace {
         // cannot complete soundly (or the query is not byte-encodable).
         match crate::codec::QueryScratch::encode(query) {
             Ok(scratch) => {
-                store.for_each_indexed_candidate(self.namespace, query, |cand_bytes| {
+                store.for_each_indexed_match(self.namespace, query, |cand_bytes| {
                     candidate_count += 1;
                     match native::native_match(scratch.bytes(), scratch.vars(), cand_bytes, g) {
                         NativeOutcome::Matched(bindings) => {
@@ -127,7 +127,7 @@ impl MorkSpace {
             }
             Err(err) => {
                 log::debug!("MorkSpace::single_query: query not encodable ({err}); decoding indexed candidates");
-                store.for_each_indexed_candidate(self.namespace, query, |cand_bytes| {
+                store.for_each_indexed_match(self.namespace, query, |cand_bytes| {
                     candidate_count += 1;
                     crate::counters::record_native(false);
                     confirm_decoded(cand_bytes, query, &query_vars, g, &mut result);

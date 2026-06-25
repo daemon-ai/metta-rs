@@ -11,13 +11,126 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use hyperon_atom::Atom;
+use mork_expr::{byte_item, item_byte, Tag};
 use pathmap::zipper::{ZipperIteration, ZipperMoving};
 use pathmap::PathMap;
 
-use crate::codec;
+use crate::codec::{self, MAX_TAG_VALUE};
 use crate::error::Result;
 use crate::grounded::GroundedRegistry;
 use crate::namespace::{self, CLASS_DYNAMIC, CLASS_INDEXED};
+
+/// One position of a query pattern for the structural indexed-trie walk: either
+/// exact bytes that must be descended (a ground symbol's `SymbolSize`+name or an
+/// expression's `Arity` tag), or a wildcard that matches exactly one complete
+/// stored sub-expression (a variable or grounded atom in the query).
+enum MatchItem {
+    Exact(Vec<u8>),
+    Wildcard,
+}
+
+/// Flatten `query` into a pre-order sequence of [`MatchItem`]s. Concatenated
+/// (with wildcards expanded to one term each) this is the query's `mork_expr`
+/// encoding; the ground tags drive exact trie descent and the wildcards mark the
+/// variable/grounded positions. A non-byte-representable symbol/arity becomes a
+/// wildcard (a safe over-approximation -- `native_match` rejects false matches).
+fn flatten_query(query: &Atom, items: &mut Vec<MatchItem>) {
+    match query {
+        Atom::Symbol(s) => {
+            let name = s.name().as_bytes();
+            if name.is_empty() || name.len() > MAX_TAG_VALUE {
+                items.push(MatchItem::Wildcard);
+            } else {
+                let mut bytes = Vec::with_capacity(name.len() + 1);
+                bytes.push(item_byte(Tag::SymbolSize(name.len() as u8)));
+                bytes.extend_from_slice(name);
+                items.push(MatchItem::Exact(bytes));
+            }
+        }
+        Atom::Variable(_) | Atom::Grounded(_) => items.push(MatchItem::Wildcard),
+        Atom::Expression(e) => {
+            let children = e.children();
+            if children.len() > MAX_TAG_VALUE {
+                items.push(MatchItem::Wildcard);
+            } else {
+                items.push(MatchItem::Exact(vec![item_byte(Tag::Arity(children.len() as u8))]));
+                for child in children {
+                    flatten_query(child, items);
+                }
+            }
+        }
+    }
+}
+
+/// Structurally match a query pattern against the indexed trie, pruning on every
+/// ground position. The zipper is rooted at `ns ++ class`; `pending_bytes` /
+/// `pending_terms` track an in-progress wildcard expansion (descend any
+/// `pending_bytes` bytes, then consume `pending_terms` complete sub-expressions);
+/// `items` is the remaining query pattern. On consuming the full pattern, the
+/// focus sits at the end of a stored atom's encoding, and each value below it is
+/// one occurrence (a duplicate) -- so `f` is invoked once per occurrence with the
+/// matched atom's encoded bytes. Indexed atoms are fully ground, so only
+/// `Arity`/`SymbolSize` tags are ever seen.
+fn match_pattern<Z: ZipperMoving>(
+    z: &mut Z,
+    pending_bytes: usize,
+    pending_terms: usize,
+    items: &[MatchItem],
+    f: &mut dyn FnMut(&[u8]),
+) {
+    if pending_bytes > 0 {
+        // Descend any one existing byte (a symbol-name byte), recurse, backtrack.
+        let mask = z.child_mask();
+        for b in mask.iter() {
+            z.descend_to_byte(b);
+            match_pattern(z, pending_bytes - 1, pending_terms, items, f);
+            z.ascend(1);
+        }
+        return;
+    }
+    if pending_terms > 0 {
+        // Consume one complete stored term: read its tag, branch on its shape.
+        let mask = z.child_mask();
+        for b in mask.iter() {
+            z.descend_to_byte(b);
+            match byte_item(b) {
+                // An expression: its `n` children become terms still to consume.
+                Tag::Arity(n) => {
+                    match_pattern(z, 0, pending_terms - 1 + n as usize, items, f)
+                }
+                // A symbol: descend its `s` name bytes, then it is one term done.
+                Tag::SymbolSize(s) => {
+                    match_pattern(z, s as usize, pending_terms - 1, items, f)
+                }
+                // Variables/groundeds never occur in the indexed class.
+                Tag::NewVar | Tag::VarRef(_) => {}
+            }
+            z.ascend(1);
+        }
+        return;
+    }
+    match items.first() {
+        None => {
+            // Full pattern matched: the focus is at the end of the atom encoding;
+            // every value below is one stored occurrence of this atom.
+            let atom = z.path().to_vec();
+            let occurrences = z.val_count();
+            for _ in 0..occurrences {
+                f(&atom);
+            }
+        }
+        Some(MatchItem::Exact(bytes)) => {
+            let descended = z.descend_to_existing(bytes);
+            if descended == bytes.len() {
+                match_pattern(z, 0, 0, &items[1..], f);
+            }
+            z.ascend(descended);
+        }
+        Some(MatchItem::Wildcard) => {
+            match_pattern(z, 0, 1, &items[1..], f);
+        }
+    }
+}
 
 /// Shared backing store for MORK kernel state.
 #[derive(Debug, Default)]
@@ -255,10 +368,27 @@ impl MorkStore {
         Ok((indexed, dynamic))
     }
 
+    /// Structurally enumerate indexed candidates for `query`, pruning on **every**
+    /// ground sub-term (not just the leading prefix): descend exact bytes where the
+    /// query is ground and branch over one complete sub-expression at each
+    /// variable/grounded position. So a query like
+    /// `(EVALUATION (PREDICATE $p) (CONCEPT snake))` prunes on `snake` instead of
+    /// scanning every `(EVALUATION (PREDICATE *) ...)` fact. The yielded set is a
+    /// sound superset of true matches (repeated-variable consistency and exactness
+    /// are still confirmed by `native_match`), with per-occurrence multiplicity.
+    pub fn for_each_indexed_match(&self, namespace: u64, query: &Atom, mut f: impl FnMut(&[u8])) {
+        let mut items = Vec::new();
+        flatten_query(query, &mut items);
+        let root = namespace::class_prefix(namespace, CLASS_INDEXED);
+        let mut zipper = self.trie.read_zipper_at_borrowed_path(&root);
+        match_pattern(&mut zipper, 0, 0, &items, &mut f);
+    }
+
     /// Stream the raw encoded bytes of each indexed candidate for `query` to `f`,
     /// reusing a single scratch buffer (no `Vec<Vec<u8>>`, no per-candidate
     /// allocation). The bytes passed to `f` are valid only for that call. This is
-    /// the allocation-lean path used by [`crate::space::MorkSpace::single_query`].
+    /// the allocation-lean leading-prefix path (superseded for general patterns
+    /// by [`Self::for_each_indexed_match`], kept for fully-ground/lookup use).
     pub fn for_each_indexed_candidate(&self, namespace: u64, query: &Atom, mut f: impl FnMut(&[u8])) {
         let prefix = codec::encode_query_prefix(query, &self.grounded);
         let mut root = namespace::class_prefix(namespace, CLASS_INDEXED);
