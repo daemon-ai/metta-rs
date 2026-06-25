@@ -113,6 +113,41 @@ impl<'a> ReferenceReducer<'a> {
     }
 }
 
+/// A set-up-once fixture for benchmarking reduction in isolation (Phase 10.5):
+/// it holds a compiled program, the host policy, and the reference path so a
+/// bench can time `reduce_in_mork`/`eval_reference` in a tight loop without
+/// paying `Metta` construction, stdlib load, or parsing per iteration.
+#[cfg(feature = "reducer")]
+pub struct ReducerFixture<'a> {
+    program: MorkProgram,
+    host: StdHost,
+    reference: ReferenceReducer<'a>,
+}
+
+#[cfg(feature = "reducer")]
+impl<'a> ReducerFixture<'a> {
+    /// Compile `equations` and capture the host policy + reference for `metta`
+    /// (whose module space must already hold the program's definitions).
+    pub fn new(metta: &'a Metta, equations: &[(Atom, Atom)]) -> Self {
+        Self {
+            program: MorkProgram::compile(equations),
+            host: StdHost { space: metta.module_space(ModId::TOP) },
+            reference: ReferenceReducer::new(metta),
+        }
+    }
+
+    /// Reduce `bang` in MORK; returns `true` if it stayed in-MORK (no deopt).
+    pub fn reduce_in_mork(&self, bang: &Atom) -> bool {
+        let budget = Budget { max_steps: 1_000_000, max_results: usize::MAX, deadline: None };
+        matches!(self.program.reduce(bang, &budget, &self.host), ReduceOutcome::Reduced { .. })
+    }
+
+    /// Evaluate `bang` via the reference interpreter (the oracle).
+    pub fn eval_reference(&self, bang: &Atom) -> Result<Vec<Atom>, String> {
+        self.reference.evaluate(bang.clone())
+    }
+}
+
 /// Outcome of evaluating one bang expression through the tiered reducer.
 pub struct BangOutcome {
     /// The bang's result multiset, or an error (mirrors `evaluate_atom`).
@@ -172,6 +207,8 @@ impl<'a> TieredReducer<'a> {
                     // Commit deferred space mutations atomically (post-extraction);
                     // a deopt above would have left the live space untouched.
                     if !delta.is_empty() {
+                        let _t =
+                            metta_rs::counters::enter(metta_rs::counters::Phase::Commit);
                         let space = self.reference.metta.module_space(ModId::TOP);
                         let mut space = space.borrow_mut();
                         for op in delta {

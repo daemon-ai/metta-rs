@@ -67,7 +67,10 @@ pub struct MorkProgram {
     registry: GroundedRegistry,
     /// Per-rule apply + await step facts (input-independent).
     rule_facts: Vec<Vec<u8>>,
-    /// Max expression arity across the rules (lower bound for normalize rules).
+    /// Precomputed generic normalize + wnorm step facts for arity `1..=max_rule_arity`
+    /// (input-independent), so `reduce` does not re-encode them each call.
+    normalize_facts: Vec<Vec<u8>>,
+    /// Max expression arity across the rules (the precomputed normalize coverage).
     max_rule_arity: usize,
     /// Encoded self-perpetuating driver exec.
     driver: Vec<u8>,
@@ -95,11 +98,27 @@ impl MorkProgram {
             }
         }
 
+        // Precompute the generic normalize/wnorm facts once (no grounded -> the
+        // registry is unchanged); `reduce` reuses them instead of re-encoding.
+        let mut normalize_facts = Vec::new();
+        if supported {
+            for arity in 1..=max_rule_arity {
+                match compile_normalize(arity, &mut registry) {
+                    Ok(mut facts) => normalize_facts.append(&mut facts),
+                    Err(_) => {
+                        supported = false;
+                        break;
+                    }
+                }
+            }
+        }
+
         Self {
             rules: equations.to_vec(),
             supported,
             registry,
             rule_facts,
+            normalize_facts,
             max_rule_arity,
             driver: build_driver(),
         }
@@ -133,11 +152,12 @@ impl MorkProgram {
         }
 
         let mut kernel = KernelSpace::new();
-        for fact in &self.rule_facts {
+        for fact in self.rule_facts.iter().chain(self.normalize_facts.iter()) {
             kernel.insert_encoded(fact);
         }
-        // Generic normalize + wnorm-combine for each arity 1..=k.
-        for arity in 1..=k {
+        // Extra normalize facts only for arities beyond the precomputed coverage
+        // (a larger input than any rule expression).
+        for arity in (self.max_rule_arity + 1)..=k {
             match compile_normalize(arity, &mut registry) {
                 Ok(facts) => {
                     for f in &facts {
@@ -152,18 +172,29 @@ impl MorkProgram {
 
         let chunk = ((self.rule_facts.len() + k) as u64 * 4 + 64).max(64);
         let mut delta: Vec<SpaceOp> = Vec::new();
-        let mut processed: HashSet<Vec<u8>> = HashSet::new();
+        // `seen` makes injection incremental: each fact (leaf goal / redex) is
+        // decoded and processed at most once across the whole reduction, so the
+        // pump's Rust work is O(new facts), not O(all facts) per round.
+        let mut seen: HashSet<Vec<u8>> = HashSet::new();
+        let exec_pfx = exec_prefix();
         let mut total = 0u64;
         loop {
-            let before = fact_count(&kernel);
+            // One enumeration per round, shared by the stability count and inject.
+            let paths = kernel.paths();
+            let before = paths.iter().filter(|p| !p.starts_with(&exec_pfx)).count();
             if let Err(reason) =
-                self.inject(&mut kernel, host, &mut registry, &mut delta, &mut processed)
+                self.inject(&paths, &mut kernel, host, &mut registry, &mut delta, &mut seen)
             {
                 return ReduceOutcome::Deopt(reason);
             }
-            kernel.run(&Budget { max_steps: chunk, max_results: usize::MAX, deadline: None });
+            {
+                let _t = crate::counters::enter(crate::counters::Phase::Pump);
+                kernel.run(&Budget { max_steps: chunk, max_results: usize::MAX, deadline: None });
+            }
             total += chunk;
             let after = fact_count(&kernel);
+            // `before` is pre-inject, `after` is post inject+run: equal iff this
+            // round added no fact at all (injection and the kernel both idle).
             if after == before {
                 break;
             }
@@ -179,44 +210,53 @@ impl MorkProgram {
         }
     }
 
-    /// Inject (idempotent) the Rust-side transitions:
+    /// Inject the Rust-side transitions for facts not yet `seen` (incremental):
     /// - a symbol/grounded `(goal s)` -> `(redex s s pl)` (a leaf normalizes to
     ///   itself);
     /// - a `(redex g t p)` whose `t` matches no rule LHS -> `(result g p t)`
-    ///   (NotReducible: the term is its own result).
+    ///   (NotReducible: the term is its own result);
+    /// - a grounded `(redex g (op v..) p)` -> the `host` policy (pure result,
+    ///   deferred effect, no-reduce, or deopt).
     ///
-    /// All inserts reuse stored byte-spans (never re-encode), so grounded values
-    /// keep their interned identity.
-    /// `Err(reason)` deopts the whole reduction (e.g. an unsupported grounded
-    /// op); `Ok(())` continues. Grounded redexes are dispatched to `host`
-    /// exactly once each (tracked in `processed`); pure results are injected,
-    /// effectful ones append to `delta`.
+    /// `paths` is the round's single trie materialization. Each leaf goal /
+    /// redex is decoded and processed at most once (tracked in `seen`), so the
+    /// expensive decode/encode work is O(new facts) across the whole reduction.
+    /// Inserts reuse stored byte-spans (never re-encode terms), so grounded
+    /// values keep their interned identity. `Err` deopts the whole reduction.
     fn inject(
         &self,
+        paths: &[Vec<u8>],
         kernel: &mut KernelSpace,
         host: &dyn HostCall,
         registry: &mut GroundedRegistry,
         delta: &mut Vec<SpaceOp>,
-        processed: &mut HashSet<Vec<u8>>,
+        seen: &mut HashSet<Vec<u8>>,
     ) -> Result<(), DeoptReason> {
         let goal_pfx = goal_prefix();
         let redex_pfx = redex_prefix();
-        let paths = kernel.paths();
         let mut to_insert: Vec<Vec<u8>> = Vec::new();
         let leaf = symbol(PROV_LEAF);
         let redex_sym = symbol("redex");
         let result_sym = symbol("result");
 
-        for path in &paths {
+        for path in paths {
             if let Some(s_bytes) = path.strip_prefix(goal_pfx.as_slice()) {
                 // A leaf subject is encoded as a `SymbolSize` (symbol or grounded
-                // sentinel); an expression starts with an `Arity` tag.
-                if matches!(s_bytes.first().map(|b| byte_item(*b)), Some(Tag::SymbolSize(_))) {
-                    to_insert.push(expr(&[&redex_sym, s_bytes, s_bytes, &leaf]));
+                // sentinel); an expression starts with an `Arity` tag and is
+                // normalized by the kernel rules instead.
+                if !matches!(s_bytes.first().map(|b| byte_item(*b)), Some(Tag::SymbolSize(_))) {
+                    continue;
                 }
+                if !seen.insert(path.clone()) {
+                    continue;
+                }
+                to_insert.push(expr(&[&redex_sym, s_bytes, s_bytes, &leaf]));
                 continue;
             }
             let Some(rest) = path.strip_prefix(redex_pfx.as_slice()) else { continue };
+            if !seen.insert(path.clone()) {
+                continue;
+            }
             // rest = G ++ T ++ P
             let Some(glen) = span_len(rest, 0) else { continue };
             let Some(tlen) = span_len(rest, glen) else { continue };
@@ -227,9 +267,7 @@ impl MorkProgram {
 
             // A grounded application is a host-call site.
             if let Some((op, args)) = grounded_app(&t) {
-                if processed.contains(path) {
-                    continue;
-                }
+                let _t = crate::counters::enter(crate::counters::Phase::GroundedExec);
                 match host.call(op, args) {
                     HostOutcome::Deopt => return Err(DeoptReason::GroundedExecution),
                     HostOutcome::NoReduce => {
@@ -243,7 +281,6 @@ impl MorkProgram {
                         delta.extend(ops);
                     }
                 }
-                processed.insert(path.clone());
             } else if !self.reducible(&t) {
                 to_insert.push(expr(&[&result_sym, g_bytes, p_bytes, t_bytes]));
             }

@@ -144,6 +144,7 @@ impl MorkSpace {
         // Dynamic candidates (stored variables or groundeds): always confirmed
         // by Hyperon's matcher on the decoded atom / live grounded value.
         for (entry, _occurrence) in &dynamic {
+            counters::record_match_atoms();
             for bindings in match_atoms(entry, query) {
                 result.push(bindings.narrow_vars(&query_vars));
             }
@@ -163,6 +164,7 @@ fn confirm_decoded(
 ) {
     match crate::codec::decode(cand_bytes, registry) {
         Ok(atom) => {
+            counters::record_match_atoms();
             for bindings in match_atoms(&atom, query) {
                 result.push(bindings.narrow_vars(query_vars));
             }
@@ -177,6 +179,7 @@ impl Space for MorkSpace {
     }
 
     fn query(&self, query: &Atom) -> BindingsSet {
+        let _t = counters::enter(counters::Phase::Query);
         // A top-level conjunction `(, f1 f2 ...)` is run through the native join
         // planner; every other shape uses `complex_query` (which reduces to a
         // single `single_query`), preserving exact reference behavior.
@@ -208,8 +211,12 @@ impl Space for MorkSpace {
 
 impl SpaceMut for MorkSpace {
     fn add(&mut self, atom: Atom) {
+        let _t = counters::enter(counters::Phase::Load);
         match self.store.borrow_mut().add(self.namespace, &atom) {
-            Ok(()) => self.common.notify_all_observers(&SpaceEvent::Add(atom)),
+            Ok(()) => {
+                counters::record_inserts(1);
+                self.common.notify_all_observers(&SpaceEvent::Add(atom));
+            }
             Err(err) => log::warn!("MorkSpace::add skipped (unsupported atom): {err}"),
         }
     }

@@ -91,6 +91,26 @@ pub struct Metrics {
     pub reducer_steps: u64,
     /// Of those, how many deopted to the reference interpreter (0 for non-TM).
     pub deopts: u64,
+    /// Per-phase wall nanoseconds (Phase 11 profiler; all 0 unless profiling on).
+    /// Phases nest: `reduce_ns` >= `query_ns` >= `codec_ns` done inside it.
+    #[serde(default)]
+    pub phases: PhaseMetrics,
+}
+
+/// Inclusive per-phase wall time and work counts captured by the profiler.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhaseMetrics {
+    pub parse_ns: u64,
+    pub load_ns: u64,
+    pub reduce_ns: u64,
+    pub query_ns: u64,
+    pub codec_ns: u64,
+    pub grounded_exec_ns: u64,
+    pub commit_ns: u64,
+    pub pump_ns: u64,
+    pub atoms_inserted: u64,
+    pub match_atoms_calls: u64,
+    pub interns: u64,
 }
 
 /// One machine-readable record per (backend, scenario) run.

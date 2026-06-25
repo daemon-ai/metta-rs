@@ -32,6 +32,7 @@ impl GroundedRegistry {
     /// Register `atom` and return a fresh id. Never deduplicates: distinct adds
     /// of equal-by-value groundeds get distinct identities.
     pub fn intern(&mut self, atom: &Atom) -> u32 {
+        crate::counters::record_intern();
         let id = self.entries.len() as u32;
         self.entries.push(atom.clone());
         id

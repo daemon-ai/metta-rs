@@ -114,6 +114,7 @@ pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
     });
     let wall_us = start.elapsed().as_micros() as u64;
     let counters = metta_rs::counters::snapshot();
+    let p = metta_rs::counters::phase_timings();
     let result_count = outcome.result_count();
     RunRecord {
         backend,
@@ -127,6 +128,19 @@ pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
             candidates_visited: counters.candidates_visited,
             reducer_steps: reducer_stats.reducer_steps,
             deopts: reducer_stats.deopts,
+            phases: crate::outcome::PhaseMetrics {
+                parse_ns: p.parse_ns,
+                load_ns: p.load_ns,
+                reduce_ns: p.reduce_ns,
+                query_ns: p.query_ns,
+                codec_ns: p.codec_ns,
+                grounded_exec_ns: p.grounded_exec_ns,
+                commit_ns: p.commit_ns,
+                pump_ns: p.pump_ns,
+                atoms_inserted: p.atoms_inserted,
+                match_atoms_calls: p.match_atoms_calls,
+                interns: p.interns,
+            },
         },
     }
 }
@@ -157,6 +171,7 @@ fn evaluate_via_reducer(
     // built from all equations before any bang is evaluated.
     let mut atoms: Vec<Atom> = Vec::new();
     {
+        let _t = metta_rs::counters::enter(metta_rs::counters::Phase::Parse);
         let tokenizer = metta.tokenizer().borrow();
         let mut parser = SExprParser::new(source);
         loop {
@@ -182,6 +197,7 @@ fn evaluate_via_reducer(
         } else if interpret_next {
             interpret_next = false;
             stats.reducer_steps += 1;
+            let _t = metta_rs::counters::enter(metta_rs::counters::Phase::Reduce);
             let outcome = tiered.evaluate(atom);
             if outcome.deopted {
                 stats.deopts += 1;
@@ -263,4 +279,34 @@ fn collect_equations(atoms: &[Atom]) -> Vec<(Atom, Atom)> {
         }
     }
     out
+}
+
+/// Parse `source`, load its non-bang definitions into the module space, and
+/// return `(equations, bang_targets)` -- the setup a reducer benchmark needs to
+/// then time reduction in isolation (Phase 10.5). Definitions are added once so
+/// both the reference interpreter and the compiled program see them.
+#[cfg(feature = "reducer")]
+pub fn load_for_bench(metta: &Metta, source: &str) -> (Vec<(Atom, Atom)>, Vec<Atom>) {
+    let mut atoms: Vec<Atom> = Vec::new();
+    {
+        let tokenizer = metta.tokenizer().borrow();
+        let mut parser = SExprParser::new(source);
+        while let Ok(Some(atom)) = parser.parse(&tokenizer) {
+            atoms.push(atom);
+        }
+    }
+    let bang = Atom::sym("!");
+    let mut bangs = Vec::new();
+    let mut interpret_next = false;
+    for atom in &atoms {
+        if *atom == bang {
+            interpret_next = true;
+        } else if interpret_next {
+            interpret_next = false;
+            bangs.push(atom.clone());
+        } else {
+            metta.module_space(ModId::TOP).borrow_mut().add(atom.clone());
+        }
+    }
+    (collect_equations(&atoms), bangs)
 }

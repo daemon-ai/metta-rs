@@ -13,6 +13,11 @@ jemalloc = ["dep:tikv-jemallocator"]
 # Enables the compiled (TM-C) in-MORK reduction path (Phase 10.2b). Off by
 # default so the base workspace build stays light (no kernel/jemalloc).
 reducer = ["metta-rs/reducer"]
+# Phase 11 allocation profiling via the `dhat` crate (no system dependency).
+# Installs dhat as the global allocator; mutually exclusive with `reducer`
+# (which pulls PathMap's jemalloc global allocator) and with the counting
+# allocator. Run allocation profiles on the reference backends without `reducer`.
+dhat = ["dep:dhat"]
 
 [dependencies]
 metta-rs.workspace = true
@@ -23,6 +28,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 clap = { workspace = true }
 tikv-jemallocator = { version = "0.6", optional = true }
+dhat = { version = "0.3", optional = true }
 
 [dev-dependencies]
 criterion = { workspace = true }

@@ -183,6 +183,18 @@
               ]
               ++ lib.optionals (lib.hasAttr "cargo-nextest" pkgs) [
                 pkgs.cargo-nextest
+              ]
+              # Phase 11 profiling tooling: CPU profilers (flamegraphs). `samply`
+              # needs no kernel perf-event privileges (a good sandbox fallback);
+              # `perf` + `cargo-flamegraph` are added when available.
+              ++ lib.optionals (lib.hasAttr "samply" pkgs) [
+                pkgs.samply
+              ]
+              ++ lib.optionals (lib.hasAttr "cargo-flamegraph" pkgs) [
+                pkgs.cargo-flamegraph
+              ]
+              ++ lib.optionals (lib.hasAttr "perf" pkgs) [
+                pkgs.perf
               ];
           }
           // jemallocConfigureEnv

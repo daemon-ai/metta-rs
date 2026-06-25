@@ -1,8 +1,18 @@
 //! Lightweight thread-local work counters, so callers can observe how much work
 //! a query actually did (e.g. how many candidates the prefilter visited). These
 //! are diagnostics only and do not affect results.
+//!
+//! Phase 11 adds an opt-in, near-zero-cost **phase profiler**: a scoped
+//! [`enter`] guard accumulates inclusive wall time per [`Phase`] (Parse, Load,
+//! Reduce, Query, Codec, ...), so a profiling run can attribute the pipeline's
+//! cost. Timing is only taken when [`set_profiling(true)`](set_profiling) is
+//! set; otherwise the guard is a single flag check. Phases are placed at
+//! non-self-nesting boundaries (e.g. `Query` at `Space::query`, `Codec` at
+//! encode/decode), so they nest cleanly (`Reduce` ⊇ `Query` ⊇ `Codec`) and the
+//! report attributes self-time by subtraction.
 
 use std::cell::Cell;
+use std::time::Instant;
 
 thread_local! {
     static QUERIES: Cell<u64> = const { Cell::new(0) };
@@ -11,6 +21,144 @@ thread_local! {
     static NATIVE_FALLBACK: Cell<u64> = const { Cell::new(0) };
     static JOINS: Cell<u64> = const { Cell::new(0) };
     static JOIN_MAX_INTERMEDIATE: Cell<u64> = const { Cell::new(0) };
+
+    // --- phase profiler (Phase 11) ---
+    static PROFILING: Cell<bool> = const { Cell::new(false) };
+    static PHASE_NANOS: Cell<[u64; N_PHASES]> = const { Cell::new([0; N_PHASES]) };
+    // Extra work counters (only meaningful under profiling, but cheap always).
+    static ATOMS_INSERTED: Cell<u64> = const { Cell::new(0) };
+    static MATCH_ATOMS_CALLS: Cell<u64> = const { Cell::new(0) };
+    static INTERNS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Pipeline phases attributed by the profiler.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// Parsing / tokenizing source text.
+    Parse,
+    /// Inserting atoms into the space (definition load + commits).
+    Load,
+    /// Reducing one bang (the whole reduction, inclusive of Query/Codec).
+    Reduce,
+    /// A `Space::query` call (inclusive of Codec done inside it).
+    Query,
+    /// Codec encode/decode.
+    Codec,
+    /// Grounded-op execution (host calls).
+    GroundedExec,
+    /// Committing deferred space effects.
+    Commit,
+    /// In-MORK reducer kernel pump (`metta_calculus` rounds).
+    Pump,
+}
+
+const N_PHASES: usize = 8;
+
+const fn phase_idx(p: Phase) -> usize {
+    match p {
+        Phase::Parse => 0,
+        Phase::Load => 1,
+        Phase::Reduce => 2,
+        Phase::Query => 3,
+        Phase::Codec => 4,
+        Phase::GroundedExec => 5,
+        Phase::Commit => 6,
+        Phase::Pump => 7,
+    }
+}
+
+/// Inclusive wall-nanoseconds accumulated per phase.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PhaseTimings {
+    pub parse_ns: u64,
+    pub load_ns: u64,
+    pub reduce_ns: u64,
+    pub query_ns: u64,
+    pub codec_ns: u64,
+    pub grounded_exec_ns: u64,
+    pub commit_ns: u64,
+    pub pump_ns: u64,
+    pub atoms_inserted: u64,
+    pub match_atoms_calls: u64,
+    pub interns: u64,
+}
+
+/// Enable/disable the phase profiler for this thread (off by default).
+pub fn set_profiling(on: bool) {
+    PROFILING.with(|c| c.set(on));
+}
+
+/// Reset all phase timers and extra counters.
+pub fn reset_phases() {
+    PHASE_NANOS.with(|c| c.set([0; N_PHASES]));
+    ATOMS_INSERTED.with(|c| c.set(0));
+    MATCH_ATOMS_CALLS.with(|c| c.set(0));
+    INTERNS.with(|c| c.set(0));
+}
+
+/// Read the accumulated phase timings.
+pub fn phase_timings() -> PhaseTimings {
+    let p = PHASE_NANOS.with(|c| c.get());
+    PhaseTimings {
+        parse_ns: p[phase_idx(Phase::Parse)],
+        load_ns: p[phase_idx(Phase::Load)],
+        reduce_ns: p[phase_idx(Phase::Reduce)],
+        query_ns: p[phase_idx(Phase::Query)],
+        codec_ns: p[phase_idx(Phase::Codec)],
+        grounded_exec_ns: p[phase_idx(Phase::GroundedExec)],
+        commit_ns: p[phase_idx(Phase::Commit)],
+        pump_ns: p[phase_idx(Phase::Pump)],
+        atoms_inserted: ATOMS_INSERTED.with(|c| c.get()),
+        match_atoms_calls: MATCH_ATOMS_CALLS.with(|c| c.get()),
+        interns: INTERNS.with(|c| c.get()),
+    }
+}
+
+/// A scoped phase timer; on drop it adds the elapsed wall time to `phase`.
+/// Near-zero-cost when profiling is off (one flag load, no `Instant`).
+#[must_use]
+pub struct PhaseGuard {
+    phase: Phase,
+    start: Option<Instant>,
+}
+
+/// Begin timing `phase` for the lifetime of the returned guard.
+pub fn enter(phase: Phase) -> PhaseGuard {
+    let start = if PROFILING.with(|c| c.get()) {
+        Some(Instant::now())
+    } else {
+        None
+    };
+    PhaseGuard { phase, start }
+}
+
+impl Drop for PhaseGuard {
+    fn drop(&mut self) {
+        if let Some(start) = self.start {
+            let elapsed = start.elapsed().as_nanos() as u64;
+            let i = phase_idx(self.phase);
+            PHASE_NANOS.with(|c| {
+                let mut arr = c.get();
+                arr[i] = arr[i].saturating_add(elapsed);
+                c.set(arr);
+            });
+        }
+    }
+}
+
+/// Record `n` atoms inserted into the store.
+pub fn record_inserts(n: u64) {
+    ATOMS_INSERTED.with(|c| c.set(c.get().saturating_add(n)));
+}
+
+/// Record one `match_atoms` invocation.
+pub fn record_match_atoms() {
+    MATCH_ATOMS_CALLS.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// Record one grounded-registry intern.
+pub fn record_intern() {
+    INTERNS.with(|c| c.set(c.get().saturating_add(1)));
 }
 
 /// A snapshot of the thread-local counters.
@@ -31,7 +179,7 @@ pub struct QueryCounters {
     pub join_max_intermediate: u64,
 }
 
-/// Reset the thread-local counters to zero.
+/// Reset the thread-local counters to zero (including phase timers).
 pub fn reset() {
     QUERIES.with(|c| c.set(0));
     CANDIDATES.with(|c| c.set(0));
@@ -39,6 +187,7 @@ pub fn reset() {
     NATIVE_FALLBACK.with(|c| c.set(0));
     JOINS.with(|c| c.set(0));
     JOIN_MAX_INTERMEDIATE.with(|c| c.set(0));
+    reset_phases();
 }
 
 /// Read the current thread-local counters.

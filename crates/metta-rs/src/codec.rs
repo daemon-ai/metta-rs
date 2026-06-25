@@ -14,6 +14,7 @@
 use hyperon_atom::{Atom, VariableAtom};
 use mork_expr::{byte_item, item_byte, Tag};
 
+use crate::counters;
 use crate::error::{MorkError, Result};
 use crate::grounded::GroundedRegistry;
 
@@ -43,6 +44,7 @@ impl EncodedExpr {
 
 /// Encode `atom`, registering any grounded atoms in `registry`.
 pub fn encode(atom: &Atom, registry: &mut GroundedRegistry) -> Result<EncodedExpr> {
+    let _t = counters::enter(counters::Phase::Codec);
     let mut out = Vec::new();
     let mut vars: Vec<VariableAtom> = Vec::new();
     encode_insert(atom, &mut out, &mut vars, registry)?;
@@ -59,6 +61,7 @@ pub fn encode(atom: &Atom, registry: &mut GroundedRegistry) -> Result<EncodedExp
 /// keys produced by `mork_expr::unify`, so `vars[k]` is the variable bound by
 /// the `k`-th `NewVar` encountered on the query side.
 pub fn encode_query_bytes(atom: &Atom) -> Result<(Vec<u8>, Vec<VariableAtom>)> {
+    let _t = counters::enter(counters::Phase::Codec);
     let mut out = Vec::new();
     let mut vars: Vec<VariableAtom> = Vec::new();
     let mut scratch = GroundedRegistry::new();
@@ -77,6 +80,7 @@ pub fn encode_zero_based_into(
     vars: &mut Vec<VariableAtom>,
     registry: &mut GroundedRegistry,
 ) -> Result<()> {
+    let _t = counters::enter(counters::Phase::Codec);
     encode_query_inner(atom, out, vars, registry)
 }
 
@@ -132,6 +136,7 @@ fn encode_query_inner(
 /// atom references a grounded value that was never stored, which means no stored
 /// path can match it.
 pub fn encode_lookup(atom: &Atom, registry: &GroundedRegistry) -> Result<Option<EncodedExpr>> {
+    let _t = counters::enter(counters::Phase::Codec);
     let mut out = Vec::new();
     let mut vars: Vec<VariableAtom> = Vec::new();
     if encode_lookup_inner(atom, &mut out, &mut vars, registry)? {
@@ -145,6 +150,7 @@ pub fn encode_lookup(atom: &Atom, registry: &GroundedRegistry) -> Result<Option<
 /// regenerated with deterministic fresh names, so the result is identical to the
 /// original up to alpha-renaming.
 pub fn decode(bytes: &[u8], registry: &GroundedRegistry) -> Result<Atom> {
+    let _t = counters::enter(counters::Phase::Codec);
     let mut pos = 0usize;
     let mut vars: Vec<VariableAtom> = Vec::new();
     let atom = decode_inner(bytes, &mut pos, &mut vars, registry)?;
@@ -340,6 +346,7 @@ pub struct QueryPrefix {
 /// match. Atoms with variables/groundeds live in the always-candidate class and
 /// are matched separately, so a grounded in the query is treated as a wildcard.
 pub fn encode_query_prefix(atom: &Atom, _registry: &GroundedRegistry) -> QueryPrefix {
+    let _t = counters::enter(counters::Phase::Codec);
     let mut out = Vec::new();
     let mut stopped = false;
     build_prefix(atom, &mut out, &mut stopped);

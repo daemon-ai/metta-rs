@@ -16,15 +16,23 @@ pub mod reducer_drive;
 pub mod report;
 pub mod runner;
 pub mod spacebench;
+pub mod taxonomy;
 pub mod workload;
 
 /// Counting global allocator, so the harness can measure bytes-per-atom for each
 /// backend. Disabled under the `reducer` feature, which pulls the MORK kernel
 /// (and PathMap's `jemalloc`, itself a `#[global_allocator]`); the memory
 /// benchmarks that need this counter run without the `reducer` feature.
-#[cfg(not(feature = "reducer"))]
+#[cfg(all(not(feature = "reducer"), not(feature = "dhat")))]
 #[global_allocator]
 static GLOBAL: meter::CountingAlloc = meter::CountingAlloc;
+
+/// dhat heap profiler as the global allocator (Phase 11 allocation profiling).
+/// Only when `dhat` is enabled and `reducer` is not (reducer pulls jemalloc's
+/// own global allocator). A `dhat::Profiler` must be created in `main`.
+#[cfg(all(feature = "dhat", not(feature = "reducer")))]
+#[global_allocator]
+static DHAT_ALLOC: dhat::Alloc = dhat::Alloc;
 
 pub use backend::Backend;
 pub use oracle::{compare, Divergence};
