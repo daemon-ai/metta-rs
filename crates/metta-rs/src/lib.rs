@@ -10,6 +10,10 @@ pub mod bindings;
 pub mod codec;
 pub mod counters;
 pub mod error;
+/// Native fine-grained equational evaluator (T4): linear-time structural
+/// reduction over an Rc-shared term representation, deopting outside the
+/// supported deterministic symbolic subset. Needs no MORK kernel.
+pub mod eval;
 pub mod grounded;
 pub mod join;
 pub mod namespace;

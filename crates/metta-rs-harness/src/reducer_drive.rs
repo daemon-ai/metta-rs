@@ -24,6 +24,8 @@ use hyperon_space::{DynSpace, SpaceMut};
 #[cfg(feature = "reducer")]
 use metta_rs::compile::{MorkProgram, ReduceOutcome};
 #[cfg(feature = "reducer")]
+use metta_rs::eval::{NativeEvaluator, NativeOutcome};
+#[cfg(feature = "reducer")]
 use metta_rs::reducer::{HostCall, HostOutcome, SpaceOp};
 #[cfg(feature = "reducer")]
 use std::time::{Duration, Instant};
@@ -198,6 +200,10 @@ pub struct TieredReducer<'a> {
     /// the `reducer` feature is off (then `TM-C` deopts as in 10.1).
     #[cfg(feature = "reducer")]
     program: Option<MorkProgram>,
+    /// The native fine-grained evaluator (T4): the first tier, for linear-time
+    /// symbolic equational reduction. `None` for `TM-F` / unsupported programs.
+    #[cfg(feature = "reducer")]
+    native: Option<NativeEvaluator>,
 }
 
 impl<'a> TieredReducer<'a> {
@@ -207,22 +213,36 @@ impl<'a> TieredReducer<'a> {
             compile_enabled,
             #[cfg(feature = "reducer")]
             program: None,
+            #[cfg(feature = "reducer")]
+            native: None,
         }
     }
 
-    /// `TM-C` with a compiled program built from the scenario's equations.
+    /// `TM-C` with a compiled program built from the scenario's equations, plus
+    /// the native fine-grained evaluator (T4) as the first tier.
     #[cfg(feature = "reducer")]
     pub fn with_compiled(metta: &'a Metta, equations: &[(Atom, Atom)]) -> Self {
         Self {
             reference: ReferenceReducer::new(metta),
             compile_enabled: true,
             program: Some(MorkProgram::compile(equations)),
+            native: NativeEvaluator::compile(equations),
         }
     }
 
     /// Evaluate one bang expression: try the compiled in-MORK path, then deopt to
     /// the reference interpreter, reporting whether a deopt happened.
     pub fn evaluate(&self, expr: Atom) -> BangOutcome {
+        // T4 native tier (first): linear-time fine-grained symbolic equational
+        // reduction. It answers the recursion subset the kernel cannot
+        // (and the static gate would otherwise send to the reference); anything
+        // outside its supported subset deopts to the tiers below.
+        #[cfg(feature = "reducer")]
+        if let Some(native) = &self.native {
+            if let NativeOutcome::Reduced(results) = native.reduce(&expr) {
+                return BangOutcome { results: Ok(results), deopted: false };
+            }
+        }
         #[cfg(feature = "reducer")]
         if let Some(program) = &self.program {
             // Static cost gate: keep fine-grained recursion off the in-MORK path

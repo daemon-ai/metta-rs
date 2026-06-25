@@ -17,21 +17,18 @@ fn deep_recursion_matches_reference() {
     assert!(div.is_empty(), "deep recursion TM-C vs RG diverged: {div:?}");
 }
 
-/// Under the `reducer` feature, the static cost gate must actually pre-empt the
-/// in-MORK attempt for that deep recursion (so the catastrophic pump path is
-/// never entered). The counter is read immediately after the run, before any
-/// other counter activity on this thread.
+/// Deep fine-grained recursion must never hit the catastrophic in-MORK kernel
+/// pump. Originally (T0) it was pre-empted by the static gate to the reference;
+/// since T4 it is answered by the native fine-grained evaluator (faster, and
+/// `deopted == false`). Either way the kernel pump is avoided and the result is
+/// correct. This asserts the bang is answered without deopting to the reference.
 #[cfg(feature = "reducer")]
 #[test]
-fn deep_recursion_is_preempted_by_gate() {
+fn deep_recursion_is_answered_natively() {
     let scn = taxonomy::recursion(12);
-    let _ = run(Backend::TieredCompiled, &scn);
-    let snap = metta_rs::counters::snapshot();
-    assert!(
-        snap.gate_preempts > 0,
-        "expected the static cost gate to pre-empt fine-grained recursion, got {}",
-        snap.gate_preempts
-    );
+    let tm = run(Backend::TieredCompiled, &scn);
+    assert!(tm.outcome.error.is_none(), "deep recursion must complete");
+    assert_eq!(tm.metrics.deopts, 0, "deep recursion should be answered natively, not deopted");
 }
 
 /// Shallow recursion (depth <= gate threshold) is *not* pre-empted -- the
