@@ -1,0 +1,20 @@
+# Real-world corpus scenarios (corpus/realworld/) that are allowed to diverge
+# RG vs RM today. One scenario id per line; `#` starts a comment.
+#
+# Ids match realworld::representative()/all() ids: `realworld.<path>` with the
+# `metta-examples/` prefix stripped, `.metta` removed, and `/` replaced by `.`.
+#
+# Populated empirically from `realworld_parity` runs; entries should be rare and
+# each one is a known gap worth fixing.
+#
+# --- Known TM-C tiered-reducer gaps (RG vs TM-C only; these PASS RG vs RM) ---
+# These are orthogonal to the native grounded-arithmetic + lazy-`if` evaluator
+# (both programs deopt out of the native tier); they are pre-existing tiered-path
+# limitations surfaced by the RG-vs-TM-C real-world invariant test:
+#  - asc_rules: a `change-state!` stateful program; the tiered reference path's
+#    effect ordering across bangs diverges from `Metta::run` on a stateful KB.
+#  - include_test: a multi-file program whose function definitions come from
+#    `(import! ...)` at runtime, so the tiered reducer (built from the source
+#    file's equations only) cannot soundly answer it.
+realworld.deontic_logic.maker_atlas_examples.sky_primitives.asc_rules.asc_rules
+realworld.deontic_logic.maker_atlas_examples.sky_primitives.spark_artifact.include_test

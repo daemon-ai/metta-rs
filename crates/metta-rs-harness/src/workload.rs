@@ -47,5 +47,6 @@ pub fn scenario(spec: &WorkloadSpec) -> SourceScenario {
         seed: spec.seed,
         source,
         expected_count: Some(manifest.expected_count),
+        working_dir: None,
     }
 }

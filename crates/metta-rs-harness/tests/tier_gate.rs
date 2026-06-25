@@ -31,6 +31,25 @@ fn deep_recursion_is_answered_natively() {
     assert_eq!(tm.metrics.deopts, 0, "deep recursion should be answered natively, not deopted");
 }
 
+/// The grounded + control class (an arithmetic countdown using `if`/`==`/`-`
+/// over grounded integers) is now answered by the native evaluator (grounded
+/// execution + lazy `if`), where it previously deopted to the reference. Asserts
+/// it matches RG exactly and is answered natively (`deopted == false`).
+#[cfg(feature = "reducer")]
+#[test]
+fn arith_is_answered_natively() {
+    let scn = taxonomy::arith(64);
+    let rg = run(Backend::ReferenceGrounding, &scn);
+    let tm = run(Backend::TieredCompiled, &scn);
+    let div = compare(&rg, &tm);
+    assert!(div.is_empty(), "arith TM-C vs RG diverged: {div:?}");
+    assert!(tm.outcome.error.is_none(), "arith must complete");
+    assert_eq!(
+        tm.metrics.deopts, 0,
+        "arith should be answered natively (grounded + lazy if), not deopted"
+    );
+}
+
 /// Shallow recursion (depth <= gate threshold) is *not* pre-empted -- the
 /// in-MORK path is still tried for cheap inputs -- and remains correct.
 #[test]

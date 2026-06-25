@@ -41,6 +41,7 @@ pub fn recursion(n: u64) -> SourceScenario {
         seed: 0,
         source: src,
         expected_count: Some(1),
+        working_dir: None,
     }
 }
 
@@ -55,6 +56,7 @@ pub fn arith(n: u64) -> SourceScenario {
         seed: 0,
         source: src,
         expected_count: Some(1),
+        working_dir: None,
     }
 }
 
@@ -72,6 +74,7 @@ pub fn relational(n: u64) -> SourceScenario {
         seed: 0,
         source: src,
         expected_count: Some(expected),
+        working_dir: None,
     }
 }
 
@@ -88,6 +91,7 @@ pub fn bulk(n: u64) -> SourceScenario {
         seed: 0,
         source: src,
         expected_count: Some(if n > 0 { 1 } else { 0 }),
+        working_dir: None,
     }
 }
 
@@ -105,6 +109,7 @@ pub fn closure(n: u64) -> SourceScenario {
         seed: 0,
         source: src,
         expected_count: Some(1),
+        working_dir: None,
     }
 }
 
@@ -126,6 +131,7 @@ pub fn kb(n: u64) -> SourceScenario {
         seed: 0,
         source: src,
         expected_count: Some(n as usize),
+        working_dir: None,
     }
 }
 

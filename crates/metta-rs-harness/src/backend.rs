@@ -1,8 +1,9 @@
 //! Backend configurations from the integration design (doc 11.1).
 
+use std::path::Path;
 use std::str::FromStr;
 
-use hyperon::metta::runner::Metta;
+use hyperon::metta::runner::{EnvBuilder, Metta};
 use hyperon_space::DynSpace;
 use metta_rs::MorkSpace;
 use serde::{Deserialize, Serialize};
@@ -50,14 +51,25 @@ impl Backend {
     /// SpaceFactory work). User `&self` atoms and `match &self` therefore route
     /// through the backend's top-module space.
     pub fn build_metta(&self) -> Metta {
+        self.build_metta_with_workdir(None)
+    }
+
+    /// Like [`Self::build_metta`], but sets the runner's module-search working
+    /// directory to `workdir` when provided. The `Environment` searches its
+    /// `working_dir` first, so this is what makes a multi-file program's
+    /// `(import! &self sibling)` resolve to `<workdir>/sibling.metta`. When
+    /// `workdir` is `None` the shared common environment (process CWD) is used,
+    /// matching the original single-file behavior.
+    pub fn build_metta_with_workdir(&self, workdir: Option<&Path>) -> Metta {
+        let env = workdir.map(|dir| EnvBuilder::new().set_working_dir(Some(dir)));
         match self {
-            Backend::ReferenceGrounding => Metta::new(None),
+            Backend::ReferenceGrounding => Metta::new(env),
             Backend::ReferenceMork
             | Backend::TieredForcedFallback
             | Backend::TieredCompiled
             | Backend::RawMorkKernel => {
                 let space: DynSpace = MorkSpace::standalone().into();
-                Metta::new_with_stdlib_loader(None, Some(space), None)
+                Metta::new_with_stdlib_loader(None, Some(space), env)
             }
         }
     }

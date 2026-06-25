@@ -1,6 +1,7 @@
 //! The single runner: execute a scenario under a backend, produce a record.
 
 use std::panic::{self, AssertUnwindSafe};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use hyperon::metta::runner::modules::ModId;
@@ -46,6 +47,11 @@ pub trait Scenario {
     fn expected_count(&self) -> Option<usize> {
         None
     }
+    /// Module-search working directory for `(import! ...)` resolution. `None`
+    /// uses the process CWD (single-file programs need no imports).
+    fn working_dir(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// A scenario built from a fixed MeTTa source string.
@@ -54,6 +60,7 @@ pub struct SourceScenario {
     pub seed: u64,
     pub source: String,
     pub expected_count: Option<usize>,
+    pub working_dir: Option<PathBuf>,
 }
 
 impl SourceScenario {
@@ -63,7 +70,15 @@ impl SourceScenario {
             seed: 0,
             source: source.into(),
             expected_count: None,
+            working_dir: None,
         }
+    }
+
+    /// Set the module-search working directory, so multi-file programs whose
+    /// entry file `(import! ...)`s siblings resolve them relative to `dir`.
+    pub fn with_working_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.working_dir = Some(dir.into());
+        self
     }
 }
 
@@ -80,6 +95,9 @@ impl Scenario for SourceScenario {
     fn expected_count(&self) -> Option<usize> {
         self.expected_count
     }
+    fn working_dir(&self) -> Option<PathBuf> {
+        self.working_dir.clone()
+    }
 }
 
 /// Run `scenario` under `backend` and capture a normalized record.
@@ -92,7 +110,7 @@ pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
     metta_rs::counters::reset();
     let start = Instant::now();
     let (outcome, reducer_stats) = panic::catch_unwind(AssertUnwindSafe(|| {
-        let metta = backend.build_metta();
+        let metta = backend.build_metta_with_workdir(scenario.working_dir().as_deref());
         let (mut outcome, stats) = if backend.uses_reducer() {
             evaluate_via_reducer(&metta, scenario.source(), backend)
         } else {

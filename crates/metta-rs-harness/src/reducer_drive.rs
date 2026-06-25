@@ -128,6 +128,35 @@ fn is_pure_op(op: &Atom) -> bool {
     false
 }
 
+/// The set of symbol heads the stdlib reduces via `(= (head ...) _)` rules,
+/// harvested from the module space *before* the user's defs are added (so it is
+/// stdlib-only). The native evaluator (T4) does not model these stdlib functions
+/// (`let`/`case`/`match`/`superpose`/...), so it must deopt when it meets one at
+/// a redex rather than mistake it for an inert constructor.
+#[cfg(feature = "reducer")]
+fn stdlib_reducible_heads(metta: &Metta) -> std::collections::HashSet<String> {
+    use std::borrow::Cow;
+    use hyperon_space::Space;
+    let eq = Atom::sym("=");
+    let space = metta.module_space(ModId::TOP);
+    let mut heads = std::collections::HashSet::new();
+    let _ = space.borrow().visit(&mut |atom: Cow<Atom>| {
+        if let Atom::Expression(e) = &*atom {
+            let cs = e.children();
+            if cs.len() == 3 && cs[0] == eq {
+                let head = match &cs[1] {
+                    Atom::Expression(lhs) => lhs.children().first().cloned(),
+                    other => Some(other.clone()),
+                };
+                if let Some(Atom::Symbol(s)) = head {
+                    heads.insert(s.name().to_string());
+                }
+            }
+        }
+    });
+    heads
+}
+
 /// The canonical reference path: evaluate one expression via the Hyperon
 /// interpreter, reproducing `Metta::run`'s per-bang semantics.
 pub struct ReferenceReducer<'a> {
@@ -222,11 +251,15 @@ impl<'a> TieredReducer<'a> {
     /// the native fine-grained evaluator (T4) as the first tier.
     #[cfg(feature = "reducer")]
     pub fn with_compiled(metta: &'a Metta, equations: &[(Atom, Atom)]) -> Self {
+        // The native evaluator must deopt on stdlib functions it does not model
+        // (e.g. `let`/`case`/`match`); compute that head set from the module space
+        // *before* the user defs are added (so it is stdlib-only).
+        let stdlib_heads = stdlib_reducible_heads(metta);
         Self {
             reference: ReferenceReducer::new(metta),
             compile_enabled: true,
             program: Some(MorkProgram::compile(equations)),
-            native: NativeEvaluator::compile(equations),
+            native: NativeEvaluator::compile(equations, stdlib_heads),
         }
     }
 

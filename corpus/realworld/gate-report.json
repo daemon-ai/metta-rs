@@ -1,0 +1,1200 @@
+[
+  {
+    "path": "references/MORK/kernel/resources/big.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 2678706
+  },
+  {
+    "path": "references/MORK/kernel/resources/big_enumerated.metta",
+    "status": "panic",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 3433354,
+    "error": "panic: called `Option::unwrap()` on a `None` value"
+  },
+  {
+    "path": "references/MORK/kernel/resources/big_enumerated_unification_results_oracle.metta",
+    "status": "panic",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 1567257,
+    "error": "panic: called `Option::unwrap()` on a `None` value"
+  },
+  {
+    "path": "references/MORK/kernel/resources/out.metta",
+    "status": "abort",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 0,
+    "error": "child exited without writing a result (hard abort)"
+  },
+  {
+    "path": "references/metta-examples/SICP_book/chapter_1_1.metta",
+    "status": "pass",
+    "bangs": 22,
+    "result_count": 22,
+    "wall_us": 195145
+  },
+  {
+    "path": "references/metta-examples/SICP_book/chapter_1_2.metta",
+    "status": "eval_error",
+    "bangs": 40,
+    "result_count": 1,
+    "wall_us": 8117,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) additional_funcs) Failed to resolve module top:additional_funcs)"
+  },
+  {
+    "path": "references/metta-examples/SICP_book/chapter_1_3.metta",
+    "status": "pass",
+    "bangs": 27,
+    "result_count": 27,
+    "wall_us": 3749142
+  },
+  {
+    "path": "references/metta-examples/SICP_book/chapter_1_3_2.metta",
+    "status": "pass",
+    "bangs": 16,
+    "result_count": 14,
+    "wall_us": 1759132
+  },
+  {
+    "path": "references/metta-examples/SICP_book/chapter_2_1.metta",
+    "status": "pass",
+    "bangs": 66,
+    "result_count": 62,
+    "wall_us": 3105967
+  },
+  {
+    "path": "references/metta-examples/SICP_book/chapter_2_2.metta",
+    "status": "timeout",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 10000000
+  },
+  {
+    "path": "references/metta-examples/SICP_book/chapter_2_3.metta",
+    "status": "eval_error",
+    "bangs": 66,
+    "result_count": 45,
+    "wall_us": 1637385,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) additional_funcs) Failed to resolve module top:additional_funcs)"
+  },
+  {
+    "path": "references/metta-examples/SICP_book/chapter_2_4.metta",
+    "status": "eval_error",
+    "bangs": 27,
+    "result_count": 1,
+    "wall_us": 9175,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) additional_funcs) Failed to resolve module top:additional_funcs)"
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/adameve.metta",
+    "status": "panic",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 28208,
+    "error": "panic: called `Option::unwrap()` on a `None` value"
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/adameve_simple.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 14410
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/baseline_formulation.metta",
+    "status": "pass",
+    "bangs": 13,
+    "result_count": 41,
+    "wall_us": 41151
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/introduction.metta",
+    "status": "eval_error",
+    "bangs": 6,
+    "result_count": 1,
+    "wall_us": 9664,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) toy.metta) Illegal module name: toy.metta)"
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/lordOfTheRings.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 22437
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/lordOfTheRings_simple.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 10389
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/royal92.metta",
+    "status": "panic",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 345582,
+    "error": "panic: called `Option::unwrap()` on a `None` value"
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/royal92_simple.metta",
+    "status": "panic",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 35811,
+    "error": "panic: called `Option::unwrap()` on a `None` value"
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/sergey_rodionov_formulation.metta",
+    "status": "timeout",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 10000000
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/simple_conversion.metta",
+    "status": "eval_error",
+    "bangs": 11,
+    "result_count": 1,
+    "wall_us": 8911,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) adameve.metta) Illegal module name: adameve.metta)"
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/simpsons.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 10038
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/simpsons_simple.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8932
+  },
+  {
+    "path": "references/metta-examples/aunt-kg/toy.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8750
+  },
+  {
+    "path": "references/metta-examples/collatz/classical.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 48609
+  },
+  {
+    "path": "references/metta-examples/collatz/peano.metta",
+    "status": "pass",
+    "bangs": 9,
+    "result_count": 9,
+    "wall_us": 125510
+  },
+  {
+    "path": "references/metta-examples/combinator-calculi/tree.metta",
+    "status": "pass",
+    "bangs": 25,
+    "result_count": 25,
+    "wall_us": 292637
+  },
+  {
+    "path": "references/metta-examples/combinator-calculi/y_comb_examples.metta",
+    "status": "eval_error",
+    "bangs": 11,
+    "result_count": 6,
+    "wall_us": 28215,
+    "error": "(Error (assertEqual (id A) A) \"\\nExpected: [A]\\nGot: [A, A]\\nExcessive results: A\")"
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/ct_dts.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8238
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/deontic_operators.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8080
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/examples.metta",
+    "status": "pass",
+    "bangs": 5,
+    "result_count": 25,
+    "wall_us": 18576
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/functional_examples/cd_dts_example_4.metta",
+    "status": "pass",
+    "bangs": 3,
+    "result_count": 3,
+    "wall_us": 10062
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/functional_examples/infer2.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 9400
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/functional_examples/sea_fence_1.metta",
+    "status": "pass",
+    "bangs": 3,
+    "result_count": 2,
+    "wall_us": 11919
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/functional_examples/sea_fence_2.metta",
+    "status": "pass",
+    "bangs": 2,
+    "result_count": 2,
+    "wall_us": 10610
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/infer.metta",
+    "status": "pass",
+    "bangs": 6,
+    "result_count": 2,
+    "wall_us": 37156
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/ctDTS.metta",
+    "status": "pass",
+    "bangs": 2,
+    "result_count": 0,
+    "wall_us": 9570
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/endgame_mip_amendment.metta",
+    "status": "pass",
+    "bangs": 2,
+    "result_count": 2,
+    "wall_us": 9189
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/governance_scope.metta",
+    "status": "pass",
+    "bangs": 2,
+    "result_count": 2,
+    "wall_us": 10383
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/scope_bunded_mutable_alignment.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 7977
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/sky_primitives/asc_rules/asc_rules.metta",
+    "status": "pass",
+    "bangs": 2,
+    "result_count": 2,
+    "wall_us": 10243
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/sky_primitives/spark_artifact/genesis_account.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8698
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/sky_primitives/spark_artifact/include_test.metta",
+    "status": "pass",
+    "bangs": 5,
+    "result_count": 4,
+    "wall_us": 17330
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/sky_primitives/spark_artifact/infer2.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8728
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/sky_primitives/spark_artifact/spark_artifact_edits.metta",
+    "status": "pass",
+    "bangs": 4,
+    "result_count": 5,
+    "wall_us": 14312
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/sky_primitives/spark_artifact/token_distribution_obligation.metta",
+    "status": "run_error",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8474,
+    "error": "Unexpected end of expression"
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/sky_primitives/spark_artifact/token_emissions.metta",
+    "status": "pass",
+    "bangs": 2,
+    "result_count": 2,
+    "wall_us": 11135
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/stability_advisory.metta",
+    "status": "pass",
+    "bangs": 5,
+    "result_count": 1,
+    "wall_us": 8773
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/maker_atlas_examples/support_advisory_council_membership_management.metta",
+    "status": "pass",
+    "bangs": 2,
+    "result_count": 2,
+    "wall_us": 9781
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/rudimental_modal_logic.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 7936,
+    "error": "(Error (necessary 5) (BadArgType 1 Object Number))"
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/rules.metta",
+    "status": "run_error",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 7736,
+    "error": "Unexpected end of expression"
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/bind.metta",
+    "status": "pass",
+    "bangs": 3,
+    "result_count": 1,
+    "wall_us": 11451
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/construct.metta",
+    "status": "pass",
+    "bangs": 3,
+    "result_count": 2,
+    "wall_us": 8813
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/filter.metta",
+    "status": "pass",
+    "bangs": 3,
+    "result_count": 2,
+    "wall_us": 10755
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/inference_test.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 7859
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/multiple_level_tr_clo.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8861
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/not_exist.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 9090
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/test_recursion.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 7614
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/transitive_closure.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8791
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/transitive_closure_clr.metta",
+    "status": "pass",
+    "bangs": 4,
+    "result_count": 5,
+    "wall_us": 117503
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/transitive_closure_clr2.metta",
+    "status": "pass",
+    "bangs": 5,
+    "result_count": 7,
+    "wall_us": 776014
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/union.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 4,
+    "wall_us": 12081
+  },
+  {
+    "path": "references/metta-examples/deontic_logic/sparql2metta/very_simple_inference_engine.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 0,
+    "wall_us": 8268
+  },
+  {
+    "path": "references/metta-examples/edges-to-edges/InteractiveDisneyStrategy.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 9661
+  },
+  {
+    "path": "references/metta-examples/edges-to-edges/nte.metta",
+    "status": "eval_error",
+    "bangs": 5,
+    "result_count": 1,
+    "wall_us": 10132,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) InteractiveDisneyStrategy.metta) Illegal module name: InteractiveDisneyStrategy.metta)"
+  },
+  {
+    "path": "references/metta-examples/evolution_computations/evolution_strategy.metta",
+    "status": "timeout",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 10000000
+  },
+  {
+    "path": "references/metta-examples/evolution_computations/genetic_algorithm.metta",
+    "status": "eval_error",
+    "bangs": 7,
+    "result_count": 1,
+    "wall_us": 8800,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) get-rand) Failed to resolve module top:get-rand)"
+  },
+  {
+    "path": "references/metta-examples/fizzbuzz/classical.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 49,
+    "wall_us": 258646
+  },
+  {
+    "path": "references/metta-examples/fizzbuzz/constructive.metta",
+    "status": "pass",
+    "bangs": 4,
+    "result_count": 49,
+    "wall_us": 3932125
+  },
+  {
+    "path": "references/metta-examples/fizzbuzz/simple.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 50,
+    "wall_us": 208203
+  },
+  {
+    "path": "references/metta-examples/functors/query.metta",
+    "status": "pass",
+    "bangs": 7,
+    "result_count": 120,
+    "wall_us": 189871
+  },
+  {
+    "path": "references/metta-examples/game_of_clue/game_of_clue.metta",
+    "status": "pass",
+    "bangs": 15,
+    "result_count": 31,
+    "wall_us": 636017
+  },
+  {
+    "path": "references/metta-examples/logic/puzzle.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 7,
+    "wall_us": 206613
+  },
+  {
+    "path": "references/metta-examples/metta_amr/metta_to_amr/amr-connect.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 10371
+  },
+  {
+    "path": "references/metta-examples/metta_amr/metta_to_amr/dep-types.metta",
+    "status": "pass",
+    "bangs": 7,
+    "result_count": 2,
+    "wall_us": 9386
+  },
+  {
+    "path": "references/metta-examples/metta_amr/metta_to_amr/instances.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 3,
+    "wall_us": 11223
+  },
+  {
+    "path": "references/metta-examples/metta_amr/metta_to_amr/user.metta",
+    "status": "pass",
+    "bangs": 3,
+    "result_count": 1,
+    "wall_us": 11576
+  },
+  {
+    "path": "references/metta-examples/noughts-and-crosses/tic-tac-toe.metta",
+    "status": "eval_error",
+    "bangs": 20,
+    "result_count": 5,
+    "wall_us": 51650,
+    "error": "(Error (assertEqualToResult (play-now) (())) \"\\nExpected: [()]\\nGot: []\\nMissed results: ()\")"
+  },
+  {
+    "path": "references/metta-examples/perfect-numbers/basic.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 2,
+    "wall_us": 3190024
+  },
+  {
+    "path": "references/metta-examples/prob-dep-types/inf_order_probs.metta",
+    "status": "eval_error",
+    "bangs": 19,
+    "result_count": 1,
+    "wall_us": 8713,
+    "error": "(Error (sample (a')) (BadArgType 1 (Distribution $0) ((Distribution U_ABCD'))))"
+  },
+  {
+    "path": "references/metta-examples/prob-dep-types/prob_dep_types.metta",
+    "status": "eval_error",
+    "bangs": 16,
+    "result_count": 1,
+    "wall_us": 8616,
+    "error": "(Error (sample (Bernoulli)) (BadArgType 1 (Distribution $0) ((Distribution Bool))))"
+  },
+  {
+    "path": "references/metta-examples/recursion-schemes/src/base.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 7979
+  },
+  {
+    "path": "references/metta-examples/recursion-schemes/src/examples/benchmark.metta",
+    "status": "pass",
+    "bangs": 2,
+    "result_count": 2,
+    "wall_us": 8539
+  },
+  {
+    "path": "references/metta-examples/recursion-schemes/src/examples/expression.metta",
+    "status": "pass",
+    "bangs": 7,
+    "result_count": 9,
+    "wall_us": 12001
+  },
+  {
+    "path": "references/metta-examples/recursion-schemes/src/schemes.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 8417
+  },
+  {
+    "path": "references/metta-examples/red-black-lambda/lambda-theory.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 0,
+    "wall_us": 7666
+  },
+  {
+    "path": "references/metta-examples/red-black-lambda/red-black.metta",
+    "status": "eval_error",
+    "bangs": 4,
+    "result_count": 1,
+    "wall_us": 8125,
+    "error": "(Error (import! &LC lambda-theory.metta) Illegal module name: lambda-theory.metta)"
+  },
+  {
+    "path": "references/metta-examples/stack-based/interpreter.metta",
+    "status": "pass",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 9451
+  },
+  {
+    "path": "references/metta-examples/stack-based/rewrites.metta",
+    "status": "pass",
+    "bangs": 9,
+    "result_count": 13,
+    "wall_us": 18527
+  },
+  {
+    "path": "references/metta-examples/strips/strips-to-metta-flat/blocks-domain_flat.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8531
+  },
+  {
+    "path": "references/metta-examples/strips/strips-to-metta-flat/logistics-i-1_flat.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 7870
+  },
+  {
+    "path": "references/metta-examples/strips/strips-to-metta-flat/queries_flat.metta",
+    "status": "eval_error",
+    "bangs": 8,
+    "result_count": 1,
+    "wall_us": 8463,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) logistics-i-1_flat.metta) Illegal module name: logistics-i-1_flat.metta)"
+  },
+  {
+    "path": "references/metta-examples/strips/strips-to-metta-improved/blocks-i-0.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8513
+  },
+  {
+    "path": "references/metta-examples/strips/strips-to-metta-improved/blocks-i-1.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8301
+  },
+  {
+    "path": "references/metta-examples/strips/strips-to-metta-improved/logistics-i-1.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8392
+  },
+  {
+    "path": "references/metta-examples/strips/strips-to-metta-improved/queries.metta",
+    "status": "eval_error",
+    "bangs": 50,
+    "result_count": 11,
+    "wall_us": 104852,
+    "error": "(Error (assertEqual (eval (state 0) (pick-up A)) (superpose ((holding A) (ontable C) (clear B) (ontable B) (clear C)))) \"\\nExpected: [(holding A), (ontable C), (clear B), (ontable B), (clear C)]\\nGot:"
+  },
+  {
+    "path": "references/metta-examples/sudoku-n-by-n/sudoku-n-by-n.metta",
+    "status": "timeout",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 10000000
+  },
+  {
+    "path": "references/metta-examples/traverser/basic.metta",
+    "status": "eval_error",
+    "bangs": 13,
+    "result_count": 1,
+    "wall_us": 8907,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) tinkerpop-modern.metta) Illegal module name: tinkerpop-modern.metta)"
+  },
+  {
+    "path": "references/metta-examples/traverser/creation.metta",
+    "status": "pass",
+    "bangs": 9,
+    "result_count": 10,
+    "wall_us": 24371
+  },
+  {
+    "path": "references/metta-examples/traverser/tinkerpop-modern.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8839
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/BelieveMe.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 9051
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/EqualityType.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8359
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/EqualityTypeTest.metta",
+    "status": "eval_error",
+    "bangs": 5,
+    "result_count": 1,
+    "wall_us": 8609,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:EqualityType) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/In.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 8362,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Num) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/InTest.metta",
+    "status": "eval_error",
+    "bangs": 7,
+    "result_count": 1,
+    "wall_us": 8437,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:In) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/List.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8650
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/ListTest.metta",
+    "status": "eval_error",
+    "bangs": 20,
+    "result_count": 1,
+    "wall_us": 9012,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:List) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/Maybe.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8751
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/MaybeTest.metta",
+    "status": "eval_error",
+    "bangs": 4,
+    "result_count": 1,
+    "wall_us": 8611,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Maybe) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/Num.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8541
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/NumTest.metta",
+    "status": "eval_error",
+    "bangs": 12,
+    "result_count": 1,
+    "wall_us": 8191,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Num) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/OrderedSet.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 8199,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Num) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/OrderedSetTest.metta",
+    "status": "eval_error",
+    "bangs": 12,
+    "result_count": 1,
+    "wall_us": 8067,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:OrderedSet) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/Record.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8103
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/formula/DeductionFormula.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 9452,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:TruthValue) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/formula/DeductionFormulaTest.metta",
+    "status": "eval_error",
+    "bangs": 13,
+    "result_count": 1,
+    "wall_us": 8354,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:formula:DeductionFormula) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/formula/ImplicationDirectIntroductionFormula.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 8787,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:TruthValue) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/formula/ModusPonensFormula.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 8848,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:TruthValue) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/truthvalue/EvidentialTruthValue.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 8112,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:TruthValue) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/truthvalue/EvidentialTruthValueTest.metta",
+    "status": "eval_error",
+    "bangs": 5,
+    "result_count": 1,
+    "wall_us": 9536,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:EvidentialTruthValue) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/truthvalue/MeasEq.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8431
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/truthvalue/TemporalTruthValue.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 8846,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:EvidentialTruthValue) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/truthvalue/TruthValue.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 7899,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Num) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/common/truthvalue/TruthValueTest.metta",
+    "status": "eval_error",
+    "bangs": 10,
+    "result_count": 1,
+    "wall_us": 8172,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:TruthValue) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/dependent-types/DeductionDTL.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 8622,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:MeasEq) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/dependent-types/DeductionDTLTest.metta",
+    "status": "eval_error",
+    "bangs": 10,
+    "result_count": 1,
+    "wall_us": 8420,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:dependent-types:DeductionDTL) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/dependent-types/DeductionImplicationDirectIntroductionDTLTest.metta",
+    "status": "eval_error",
+    "bangs": 8,
+    "result_count": 1,
+    "wall_us": 8772,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:dependent-types:ImplicationDirectIntroductionDTL) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/dependent-types/ImplicationDirectIntroductionDTL.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 7964,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:EvidentialTruthValue) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/dependent-types/ImplicationDirectIntroductionDTLTest.metta",
+    "status": "eval_error",
+    "bangs": 11,
+    "result_count": 1,
+    "wall_us": 8525,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:dependent-types:ImplicationDirectIntroductionDTL) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/dependent-types/ModusPonensDTL.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 8681,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:truthvalue:MeasEq) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/dependent-types/ModusPonensDTLTest.metta",
+    "status": "eval_error",
+    "bangs": 5,
+    "result_count": 1,
+    "wall_us": 7992,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:dependent-types:ModusPonensDTL) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/entail/DeductionEntail.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 8553,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:formula:DeductionFormula) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/entail/DeductionEntailTest.metta",
+    "status": "eval_error",
+    "bangs": 3,
+    "result_count": 1,
+    "wall_us": 7976,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:entail:DeductionEntail) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/entail/ImplicationDirectIntroductionEntail.metta",
+    "status": "eval_error",
+    "bangs": 3,
+    "result_count": 1,
+    "wall_us": 8551,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:OrderedSet) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/entail/ImplicationDirectIntroductionEntailTest.metta",
+    "status": "eval_error",
+    "bangs": 9,
+    "result_count": 1,
+    "wall_us": 8354,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:entail:ImplicationDirectIntroductionEntail) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/equal/DeductionEqual.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 8096,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:formula:DeductionFormula) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/equal/DeductionEqualTest.metta",
+    "status": "eval_error",
+    "bangs": 3,
+    "result_count": 1,
+    "wall_us": 8494,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:equal:DeductionEqual) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/equal/ImplicationDirectIntroductionEqual.metta",
+    "status": "eval_error",
+    "bangs": 3,
+    "result_count": 1,
+    "wall_us": 7898,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:OrderedSet) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/equal/ImplicationDirectIntroductionEqualTest.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 8051,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:formula:ImplicationDirectIntroductionEqual.metta) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/match/DeductionImplicationDirectIntroductionMatchTest.metta",
+    "status": "eval_error",
+    "bangs": 3,
+    "result_count": 1,
+    "wall_us": 8368,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:match:ImplicationDirectIntroductionMatch) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/match/DeductionMatch.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 8576,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:formula:DeductionFormula) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/match/DeductionMatchTest.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 7951,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:match:DeductionMatch) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/match/ImplicationDirectIntroductionMatch.metta",
+    "status": "eval_error",
+    "bangs": 3,
+    "result_count": 1,
+    "wall_us": 8528,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:OrderedSet) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/pln/match/ImplicationDirectIntroductionMatchTest.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 8782,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:pln:match:ImplicationDirectIntroductionMatch) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/Synthesize.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 9146,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Num) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/SynthesizeTest.metta",
+    "status": "eval_error",
+    "bangs": 20,
+    "result_count": 1,
+    "wall_us": 8946,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:synthesis:Synthesize) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/Unify.metta",
+    "status": "empty",
+    "bangs": 0,
+    "result_count": 0,
+    "wall_us": 8282
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/UnifyTest.metta",
+    "status": "eval_error",
+    "bangs": 4,
+    "result_count": 1,
+    "wall_us": 8957,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:synthesis:Unify) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/non-determinism.metta",
+    "status": "pass",
+    "bangs": 2,
+    "result_count": 6,
+    "wall_us": 11796
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/self-contained-synthesize.metta",
+    "status": "pass",
+    "bangs": 14,
+    "result_count": 24,
+    "wall_us": 49183
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/synthesize-via-case-test.metta",
+    "status": "eval_error",
+    "bangs": 15,
+    "result_count": 1,
+    "wall_us": 8523,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:synthesis:experiments:synthesize-via-case) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/synthesize-via-case.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 7979,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Num) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/synthesize-via-let-test.metta",
+    "status": "eval_error",
+    "bangs": 15,
+    "result_count": 1,
+    "wall_us": 8195,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:synthesis:experiments:synthesize-via-let) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/synthesize-via-let.metta",
+    "status": "eval_error",
+    "bangs": 1,
+    "result_count": 1,
+    "wall_us": 7615,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Num) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/synthesize-via-superpose.metta",
+    "status": "pass",
+    "bangs": 9,
+    "result_count": 3,
+    "wall_us": 9615
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/synthesize-via-type-checking.metta",
+    "status": "eval_error",
+    "bangs": 18,
+    "result_count": 1,
+    "wall_us": 8085,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Num) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/synthesize-via-unify-test.metta",
+    "status": "eval_error",
+    "bangs": 16,
+    "result_count": 1,
+    "wall_us": 7741,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:synthesis:experiments:synthesize-via-unify) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/synthesize-via-unify.metta",
+    "status": "eval_error",
+    "bangs": 2,
+    "result_count": 1,
+    "wall_us": 8905,
+    "error": "(Error (import! ModuleSpace(GroundingSpace-top) metta:common:Num) Failed to resolve module top:metta)"
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/unify-via-case.metta",
+    "status": "pass",
+    "bangs": 6,
+    "result_count": 6,
+    "wall_us": 11951
+  },
+  {
+    "path": "references/metta-pln-experimental/experimental/early-pln/synthesis/experiments/unify-via-let.metta",
+    "status": "pass",
+    "bangs": 7,
+    "result_count": 7,
+    "wall_us": 21836
+  }
+]

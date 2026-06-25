@@ -8,9 +8,8 @@ use std::fs;
 use std::process::ExitCode;
 
 use clap::Parser;
-use metta_rs_harness::corpus;
 use metta_rs_harness::report::{classify, parse_expected_fail, Classification};
-use metta_rs_harness::{compare, run, Backend, Scenario};
+use metta_rs_harness::{compare, corpus, realworld, run, Backend, Scenario};
 
 #[derive(Parser, Debug)]
 #[command(about = "Differential corpus runner (RG vs RM)")]
@@ -18,6 +17,9 @@ struct Args {
     /// Path to the expected-fail list (one scenario id per line).
     #[arg(long, default_value = "corpus/expected_fail.txt")]
     expected_fail: String,
+    /// Path to the real-world corpus expected-fail list.
+    #[arg(long, default_value = "corpus/realworld_expected_fail.txt")]
+    realworld_expected_fail: String,
     /// Optional JSONL output path for run records.
     #[arg(long)]
     out: Option<String>,
@@ -25,9 +27,12 @@ struct Args {
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let expected_fail: HashSet<String> = fs::read_to_string(&args.expected_fail)
+    let mut expected_fail: HashSet<String> = fs::read_to_string(&args.expected_fail)
         .map(|c| parse_expected_fail(&c))
         .unwrap_or_default();
+    if let Ok(c) = fs::read_to_string(&args.realworld_expected_fail) {
+        expected_fail.extend(parse_expected_fail(&c));
+    }
 
     let mut jsonl = String::new();
     let mut regressions = 0usize;
@@ -36,6 +41,7 @@ fn main() -> ExitCode {
     let scenarios: Vec<_> = corpus::builtin()
         .into_iter()
         .chain(corpus::regressions(corpus::REGRESSIONS_DIR))
+        .chain(realworld::representative())
         .collect();
 
     for scenario in scenarios {

@@ -55,6 +55,10 @@ struct Args {
     /// Allowed increase in a wall scaling exponent before it is a regression.
     #[arg(long, default_value_t = 0.3)]
     slope_tol: f64,
+    /// Also profile the representative real-world corpus (corpus/realworld/) as
+    /// fixed-scale cells, for allocation-budget regression tracking.
+    #[arg(long, default_value_t = false)]
+    realworld: bool,
 }
 
 /// One profiled cell (a (class, scale, backend) measurement).
@@ -155,6 +159,34 @@ fn collect_cells(workloads: &[Workload], backends: &[Backend], repeats: usize) -
             }
             let rec = median_by_wall(records);
             cells.push(cell_from(wl.class, wl.scale, be, &rec, alloc));
+        }
+    }
+    cells
+}
+
+/// Profile the representative real-world corpus as fixed-scale (`scale=1`) cells.
+/// These are single-scale (no exponent fit) but feed the per-cell allocation
+/// budget gate, so real third-party programs guard against allocation regressions.
+fn collect_realworld_cells(backends: &[Backend], repeats: usize) -> Vec<Cell> {
+    let scenarios = metta_rs_harness::realworld::representative();
+    let mut cells = Vec::new();
+    for scenario in &scenarios {
+        let class = format!("rw.{}", scenario.id.trim_start_matches("realworld."));
+        for &be in backends {
+            let mut records: Vec<RunRecord> = Vec::with_capacity(repeats);
+            let mut alloc: Option<(u64, u64)> = None;
+            for i in 0..repeats {
+                let pre = if i + 1 == repeats { alloc_snapshot() } else { None };
+                let rec = run(be, scenario);
+                if let Some((b0, c0)) = pre {
+                    if let Some((b1, c1)) = alloc_snapshot() {
+                        alloc = Some((b1.saturating_sub(b0), c1.saturating_sub(c0)));
+                    }
+                }
+                records.push(rec);
+            }
+            let rec = median_by_wall(records);
+            cells.push(cell_from(&class, 1, be, &rec, alloc));
         }
     }
     cells
@@ -298,7 +330,10 @@ fn main() -> ExitCode {
     metta_rs::counters::set_profiling(true);
 
     let workloads: Vec<Workload> = taxonomy::taxonomy(&small, &large);
-    let cells = collect_cells(&workloads, &backends, repeats);
+    let mut cells = collect_cells(&workloads, &backends, repeats);
+    if args.realworld {
+        cells.extend(collect_realworld_cells(&backends, repeats));
+    }
     print_table(&cells);
 
     if let Some(path) = &args.emit_json {
