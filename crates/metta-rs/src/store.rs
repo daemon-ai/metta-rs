@@ -139,13 +139,122 @@ pub struct MorkStore {
     next_occurrence: u64,
     grounded: GroundedRegistry,
     counts: HashMap<u64, usize>,
-    /// Per-namespace memoized decode of the dynamic class (variable rules and
-    /// grounded-bearing atoms), which `single_query` must scan on every call
-    /// (dynamic atoms cannot be byte-pruned). Rebuilt lazily and invalidated on
-    /// any dynamic add/remove, so a read-heavy KB (or a join issuing many probes)
-    /// decodes the dynamic set once instead of once per query. Interior `RefCell`
-    /// lets it refresh under the shared borrow `single_query` holds.
-    dynamic_cache: RefCell<HashMap<u64, Rc<Vec<(Atom, u64)>>>>,
+    /// Per-namespace memoized, **head-indexed** decode of the dynamic class
+    /// (variable rules and grounded-bearing atoms), which `single_query` must scan
+    /// on every call (dynamic atoms cannot be byte-pruned). Rebuilt lazily and
+    /// invalidated on any dynamic add/remove, so a read-heavy KB (or a join issuing
+    /// many probes) decodes the dynamic set once instead of once per query. Interior
+    /// `RefCell` lets it refresh under the shared borrow `single_query` holds.
+    dynamic_cache: RefCell<HashMap<u64, Rc<DynamicIndex>>>,
+    /// Monotonic mutation epoch: bumped on every `add`/`remove` (any namespace,
+    /// any atom class). A reader that cached a result derived from the space can
+    /// compare a stored epoch against the current one to detect *any* intervening
+    /// mutation -- the foundation for safe cross-bang memoization and incremental
+    /// maintenance under a mutable KB (§14.13). Coarse (global), used by opaque
+    /// bangs whose read-set is unknown; the finer `rel_epoch` is preferred when the
+    /// read relations are known.
+    epoch: u64,
+    /// Per-relation mutation epoch, keyed by `(namespace, head-symbol)`: bumped on
+    /// every `add`/`remove` for the *mutated atom's head* (alongside the global
+    /// `epoch`). A cache that read relation `H` compares `rel_epoch[(ns, H)]`, so a
+    /// mutation to an *unrelated* relation does not invalidate it (sound: a query
+    /// over head `H` is affected only by mutations to atoms with head `H`). A
+    /// headless atom bumps only the global epoch.
+    rel_epoch: HashMap<(u64, String), u64>,
+}
+
+/// Head-indexed decoded dynamic class for one namespace. Candidates are bucketed
+/// by a shallow *dispatch key* -- a hash of the top head symbol and the first
+/// argument's head symbol (e.g. `(=, fib)` for a `(= (fib $n) ..)` rule) -- with a
+/// `catch_all` for atoms whose dispatch position is a variable/grounded (no ground
+/// key). Rule dispatch (`(= (Head args) $x)`) then probes one small bucket instead
+/// of linearly scanning every variable rule -- the cost that made rule-dispatch-
+/// heavy programs (SICP, fizzbuzz) slower on MorkSpace than on GroundingSpace.
+#[derive(Debug)]
+pub struct DynamicIndex {
+    by_key: HashMap<u64, Vec<(Atom, u64)>>,
+    catch_all: Vec<(Atom, u64)>,
+}
+
+impl DynamicIndex {
+    /// Visit the candidates a query with dispatch key `key` must consider: the
+    /// matching bucket (or, for a non-shallow-ground query with `key == None`,
+    /// every bucket) plus the always-considered `catch_all`. Sound: a candidate is
+    /// only bucketed away from `catch_all` when its dispatch position is a ground
+    /// symbol, which a ground query at that position must equal to match.
+    pub fn for_each_candidate(&self, key: Option<u64>, mut f: impl FnMut(&(Atom, u64))) {
+        match key {
+            Some(k) => {
+                if let Some(bucket) = self.by_key.get(&k) {
+                    bucket.iter().for_each(&mut f);
+                }
+            }
+            None => {
+                for bucket in self.by_key.values() {
+                    bucket.iter().for_each(&mut f);
+                }
+            }
+        }
+        self.catch_all.iter().for_each(&mut f);
+    }
+}
+
+/// Max depth the dispatch key descends the leftmost spine of the first argument
+/// looking for a ground discriminator symbol. A small bound keeps the key cheap
+/// and guards against a pathologically deep left-spine; real programs find their
+/// discriminator within the first level or two.
+const SPINE_DEPTH: usize = 8;
+
+/// The first ground symbol on `atom`'s *leftmost spine*: `atom` itself if it is a
+/// symbol, else its first child's leftmost symbol, recursing through leading
+/// expressions up to [`SPINE_DEPTH`]. `None` if the spine hits a variable or
+/// grounded atom (no ground discriminator) or an empty/too-deep expression.
+///
+/// This is what lets the index distinguish a higher-order rule whose argument is
+/// itself an application -- `(= ((lambda1 $v $b) $val) ..)`, leftmost `lambda1`
+/// -- from a first-order one -- `(= (sqr $x) ..)`, leftmost `sqr`. The previous
+/// one-level probe gave up (returned `None`) the moment the first argument's head
+/// was an expression, dumping every such atom into the always-scanned `catch_all`
+/// (the dominant wasted-scan cost on SICP/functors; see §14.16).
+fn leftmost_symbol(atom: &Atom) -> Option<&str> {
+    let mut cur = atom;
+    for _ in 0..SPINE_DEPTH {
+        match cur {
+            Atom::Symbol(s) => return Some(s.name()),
+            Atom::Expression(e) => cur = e.children().first()?,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Dispatch key for `atom`: a hash of its top head symbol and the first ground
+/// symbol on its first argument's leftmost spine ([`leftmost_symbol`]), or `None`
+/// if either is not a ground symbol (so the atom -- as a candidate -- must live in
+/// `catch_all`, and -- as a query -- must scan every bucket).
+///
+/// Soundness of the leftmost-spine descent: if two atoms unify, the element-0 at
+/// each spine level must agree (a symbol unifies only with the equal symbol; a
+/// symbol never unifies with an expression), so two unifying atoms share the same
+/// leftmost symbol -- unless one hits a variable on the spine, in which case its
+/// key is `None` (query: scans every bucket; candidate: lives in `catch_all`,
+/// always visited). Hence the key never prunes a real match. Collisions (e.g. a
+/// depth-1 `(a ..)` vs a depth-2 `((a ..) ..)`, both keyed `a`) only reduce
+/// pruning; the matcher still filters, so the key need not be perfect.
+pub(crate) fn dispatch_hash(atom: &Atom) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let Atom::Expression(e) = atom else { return None };
+    let cs = e.children();
+    if cs.len() < 2 {
+        return None;
+    }
+    let Atom::Symbol(s0) = &cs[0] else { return None };
+    let s1 = leftmost_symbol(&cs[1])?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s0.name().hash(&mut h);
+    0xffu8.hash(&mut h);
+    s1.hash(&mut h);
+    Some(h.finish())
 }
 
 /// Whether `atom` is "dynamic": contains a variable or a grounded atom. Dynamic
@@ -160,6 +269,21 @@ fn is_dynamic(atom: &Atom) -> bool {
     }
 }
 
+/// The relation head of `atom` for per-relation epoch keying: the leading symbol
+/// of an expression (`(edge a b)` -> `edge`), or the symbol itself for a bare
+/// symbol atom. `None` for a headless atom (variable/grounded-headed expression,
+/// variable, or grounded), which cannot match a head-keyed query.
+fn head_symbol(atom: &Atom) -> Option<&str> {
+    match atom {
+        Atom::Symbol(s) => Some(s.name()),
+        Atom::Expression(e) => match e.children().first() {
+            Some(Atom::Symbol(s)) => Some(s.name()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Whether `atom` contains a grounded atom anywhere (its byte encoding is then
 /// per-instance and cannot be used to locate it for removal).
 fn contains_grounded(atom: &Atom) -> bool {
@@ -170,21 +294,37 @@ fn contains_grounded(atom: &Atom) -> bool {
     }
 }
 
-/// Whether `atom` contains a variable anywhere. A variable-bearing stored atom
-/// must be re-decoded (re-freshened) on every query, so it disqualifies the
-/// dynamic-candidate cache for its namespace.
-fn has_variable(atom: &Atom) -> bool {
-    match atom {
-        Atom::Variable(_) => true,
-        Atom::Expression(e) => e.children().iter().any(has_variable),
-        _ => false,
-    }
-}
-
 impl MorkStore {
     /// Create an empty store.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The current mutation epoch (see the `epoch` field). Read by cache holders
+    /// to detect any intervening space mutation.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// The per-relation mutation epoch for `(namespace, head)` (0 if never
+    /// mutated). A cache that read only relation `head` may reuse while this is
+    /// unchanged, ignoring mutations to other relations.
+    pub fn rel_epoch(&self, namespace: u64, head: &str) -> u64 {
+        self.rel_epoch
+            .get(&(namespace, head.to_string()))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Bump the global epoch and, for the mutated atom's relation head, the
+    /// per-relation epoch. A headless atom (no leading symbol) bumps only the
+    /// global epoch (it cannot match any head-keyed query).
+    fn bump_epoch(&mut self, namespace: u64, atom: &Atom) {
+        self.epoch = self.epoch.wrapping_add(1);
+        if let Some(head) = head_symbol(atom) {
+            let e = self.rel_epoch.entry((namespace, head.to_string())).or_insert(0);
+            *e = e.wrapping_add(1);
+        }
     }
 
     /// Reserve the next occurrence id used to preserve duplicate atoms.
@@ -204,6 +344,7 @@ impl MorkStore {
         let key = namespace::key(namespace, class, encoded.as_bytes(), occurrence);
         self.trie.insert(key, ());
         *self.counts.entry(namespace).or_insert(0) += 1;
+        self.bump_epoch(namespace, atom);
         if dynamic {
             self.invalidate_dynamic_cache(namespace);
         }
@@ -218,8 +359,10 @@ impl MorkStore {
     /// Remove one occurrence of `atom` from `namespace`. Returns whether an
     /// occurrence was found and removed.
     pub fn remove(&mut self, namespace: u64, atom: &Atom) -> Result<bool> {
-        // Any dynamic removal changes the memoized dynamic set; invalidate up
-        // front (over-invalidation only forces a lazy rebuild and is harmless).
+        // A removal attempt bumps the epoch (over-invalidation on a no-op removal
+        // only forces a recompute and is sound) and, for a dynamic atom,
+        // invalidates the memoized dynamic set.
+        self.bump_epoch(namespace, atom);
         if is_dynamic(atom) {
             self.invalidate_dynamic_cache(namespace);
         }
@@ -434,19 +577,38 @@ impl MorkStore {
     ///   (`State`); the decoded atom shares the grounded `Rc`, so an in-place
     ///   `change-state!` is reflected, and add/remove (the only structural
     ///   changes) invalidate the entry.
-    pub fn dynamic_candidates_cached(&self, namespace: u64) -> Result<Rc<Vec<(Atom, u64)>>> {
+    pub fn dynamic_candidates_cached(&self, namespace: u64) -> Result<Rc<DynamicIndex>> {
         if let Some(cached) = self.dynamic_cache.borrow().get(&namespace) {
             return Ok(Rc::clone(cached));
         }
-        let built = self.atoms_under(namespace, CLASS_DYNAMIC, &[])?;
-        let cacheable = !built.iter().any(|(atom, _)| has_variable(atom));
-        let built = Rc::new(built);
-        if cacheable {
-            self.dynamic_cache
-                .borrow_mut()
-                .insert(namespace, Rc::clone(&built));
+        // Decode the dynamic class once and head-index it. Caching is now
+        // unconditional, *including* variable-bearing rules (`(= (f $x) ..)`):
+        // previously a single variable rule disabled the cache, so every
+        // rule-dispatch query re-decoded the whole dynamic class from bytes -- the
+        // dominant cost on rule-dispatch-heavy programs (e.g. SICP: ~2M
+        // `match_atoms`). Decode freshens variables with `make_unique`, so to
+        // preserve per-query freshening the caller ([`crate::space::single_query`])
+        // freshens each cached variable-bearing atom before `match_atoms` (a cheap
+        // rename, not a byte-decode). Var-free atoms (incl. live groundeds) are
+        // matched directly; mutations invalidate the cache, so a shared grounded
+        // `Rc` stays live. The head-index buckets candidates by dispatch key so a
+        // dispatch query probes one bucket instead of the whole dynamic class.
+        let atoms = self.atoms_under(namespace, CLASS_DYNAMIC, &[])?;
+        let mut index = DynamicIndex {
+            by_key: HashMap::new(),
+            catch_all: Vec::new(),
+        };
+        for (atom, occ) in atoms {
+            match dispatch_hash(&atom) {
+                Some(k) => index.by_key.entry(k).or_default().push((atom, occ)),
+                None => index.catch_all.push((atom, occ)),
+            }
         }
-        Ok(built)
+        let index = Rc::new(index);
+        self.dynamic_cache
+            .borrow_mut()
+            .insert(namespace, Rc::clone(&index));
+        Ok(index)
     }
 
     /// Raw encoded atom bytes (no decode, occurrence suffix stripped) of indexed
@@ -477,6 +639,18 @@ impl MorkStore {
         let prefix = codec::encode_query_prefix(query, &self.grounded);
         self.count_under(namespace, CLASS_INDEXED, &prefix.bytes)
             + self.count_under(namespace, CLASS_DYNAMIC, &[])
+    }
+
+    /// Cheap existence check: does `namespace` hold any indexed (fully-ground)
+    /// atoms? Lets [`crate::space::single_query`] skip the indexed-candidate path
+    /// -- and its per-query `QueryScratch::encode` -- entirely for all-dynamic
+    /// namespaces (rule-only programs like SICP, where every `(= (head $vars)
+    /// body)` is dynamic, so the indexed class is empty and the encode + trie
+    /// descent are pure per-dispatch waste). One `to_next_val`, not a full count.
+    pub fn has_indexed_atoms(&self, namespace: u64) -> bool {
+        let root = namespace::class_prefix(namespace, CLASS_INDEXED);
+        let mut zipper = self.trie.read_zipper_at_borrowed_path(&root);
+        zipper.to_next_val()
     }
 
     fn count_under(&self, namespace: u64, class: u8, prefix: &[u8]) -> usize {
@@ -621,5 +795,103 @@ mod tests {
         assert!(store.remove(0, &atom).unwrap());
         assert_eq!(store.count(0), 0);
         assert!(!store.remove(0, &atom).unwrap());
+    }
+
+    // --- dispatch key: leftmost-spine descent (P4, §14.16) ---
+
+    fn lhs_rule(arg1: Atom) -> Atom {
+        Atom::expr([Atom::sym("="), arg1, Atom::var("x")])
+    }
+
+    #[test]
+    fn leftmost_spine_descends_through_expression_argument() {
+        // A first-order rule `(= (sqr $x) ..)` and a higher-order rule
+        // `(= ((lambda1 $v $b) $val) ..)` must land in *different* buckets: the
+        // one-level probe used to give up on the latter (expr-headed arg1) and
+        // dump it into `catch_all`, scanned by every `(sqr ..)` dispatch.
+        let sqr = lhs_rule(Atom::expr([Atom::sym("sqr"), Atom::var("x")]));
+        let lam = lhs_rule(Atom::expr([
+            Atom::expr([Atom::sym("lambda1"), Atom::var("v"), Atom::var("b")]),
+            Atom::var("val"),
+        ]));
+        let ksqr = dispatch_hash(&sqr);
+        let klam = dispatch_hash(&lam);
+        assert!(ksqr.is_some(), "first-order rule must be keyed");
+        assert!(klam.is_some(), "higher-order (expr-arg1) rule must now be keyed, not catch_all");
+        assert_ne!(ksqr, klam, "sqr and lambda1 rules must occupy distinct buckets");
+    }
+
+    #[test]
+    fn leftmost_spine_query_matches_its_bucket() {
+        // A concrete lambda application keys to the same bucket as the rule.
+        let rule = lhs_rule(Atom::expr([
+            Atom::expr([Atom::sym("lambda1"), Atom::var("v"), Atom::var("b")]),
+            Atom::var("val"),
+        ]));
+        let query = Atom::expr([
+            Atom::sym("="),
+            Atom::expr([
+                Atom::expr([Atom::sym("lambda1"), Atom::sym("V"), Atom::sym("B")]),
+                Atom::sym("Z"),
+            ]),
+            Atom::var("x"),
+        ]);
+        assert_eq!(dispatch_hash(&rule), dispatch_hash(&query));
+    }
+
+    #[test]
+    fn leftmost_spine_stops_at_variable_head() {
+        // A genuinely unkeyable arg1 (variable at the spine, e.g. the stack idiom
+        // `(= ($s (put $x)) ..)`) still has no key -> stays in catch_all (sound).
+        let stack = lhs_rule(Atom::expr([
+            Atom::var("s"),
+            Atom::expr([Atom::sym("put"), Atom::var("x")]),
+        ]));
+        assert_eq!(dispatch_hash(&stack), None);
+    }
+
+    #[test]
+    fn expr_arg1_atoms_no_longer_pollute_catch_all() {
+        // `(probability ((Name Likes Act) p))` facts (expr-headed arg1) must be
+        // bucketed away from an unrelated `=`-dispatch query, which previously
+        // scanned all of them in catch_all (functors.query, §14.16).
+        let mut store = MorkStore::new();
+        for i in 0..50u64 {
+            store
+                .add(
+                    0,
+                    &Atom::expr([
+                        Atom::sym("probability"),
+                        Atom::expr([
+                            Atom::expr([Atom::sym(format!("N{i}")), Atom::sym("Likes"), Atom::sym("Act")]),
+                            Atom::value(i as i64),
+                        ]),
+                    ]),
+                )
+                .unwrap();
+        }
+        // A variable rule the `=`-dispatch genuinely wants.
+        store.add(0, &lhs_rule(Atom::expr([Atom::sym("sqr"), Atom::var("y")]))).unwrap();
+
+        let index = store.dynamic_candidates_cached(0).unwrap();
+        // The probability facts are bucketed (not catch_all): catch_all should
+        // hold none of them.
+        assert!(
+            index.catch_all.iter().all(|(a, _)| match a {
+                Atom::Expression(e) => !matches!(e.children().first(), Some(Atom::Symbol(s)) if s.name() == "probability"),
+                _ => true,
+            }),
+            "probability facts must not sit in the always-scanned catch_all"
+        );
+
+        // An `=`-dispatch query visits its small bucket, never the 50 facts.
+        let qkey = dispatch_hash(&Atom::expr([
+            Atom::sym("="),
+            Atom::expr([Atom::sym("sqr"), Atom::value(5i64)]),
+            Atom::var("z"),
+        ]));
+        let mut visited = 0usize;
+        index.for_each_candidate(qkey, |_| visited += 1);
+        assert!(visited < 5, "expected the `=`-dispatch to skip the 50 probability facts, visited {visited}");
     }
 }

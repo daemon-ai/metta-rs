@@ -50,6 +50,8 @@ pub fn builtin() -> Vec<SourceScenario> {
             "sym.nondeterminism",
             "(= (choose) A)\n(= (choose) B)\n!(choose)",
         ),
+        // Grounded multi-result op: superpose expands a tuple into a multiset.
+        SourceScenario::new("sym.superpose", "!(superpose (A B C))"),
         // Multiplicity (Phase 10.3a): two distinct derivations both reach A, so
         // the result multiset is [A, A]. A set-based store would collapse to [A];
         // provenance-tagged eval facts keep both.

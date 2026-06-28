@@ -56,6 +56,13 @@ struct Args {
     /// Where to write the enriched manifest in `--characterize` mode.
     #[arg(long, default_value = "corpus/realworld/corpus-manifest.json")]
     manifest: String,
+    /// Merge the newly characterized programs into the existing manifest instead
+    /// of overwriting it. Existing records are preserved; records whose `source`
+    /// matches a newly characterized program's `source` are replaced. Lets the
+    /// `chaining/` rewrites be (re)characterized without re-gating the whole
+    /// upstream corpus.
+    #[arg(long, default_value_t = false)]
+    merge: bool,
     /// Vendoring destination root in `--characterize` mode. Each MIT PASS program
     /// and its sibling `(import! ...)` closure is copied here (preserving paths).
     #[arg(long, default_value = "corpus/realworld")]
@@ -639,23 +646,34 @@ fn corpus_rel(origin: &str) -> Option<String> {
         Some(format!("metta-examples/{rest}"))
     } else if let Some(rest) = origin.strip_prefix("references/metta-pln-experimental/experimental/early-pln/") {
         Some(format!("pln-experimental/{rest}"))
+    } else if let Some(rest) = origin.strip_prefix("corpus/realworld/chaining/") {
+        // Authored-in-place clean-room rewrites (already inside the corpus).
+        Some(format!("chaining/{rest}"))
     } else {
         None
     }
 }
 
 /// Map a gated origin path to (corpus-relative path, source id, license, vendored).
+///
+/// `corpus/realworld/chaining/` is the clean-room rewrite tree: original works
+/// authored directly in the corpus (no third-party copy), tagged with the source
+/// id `chaining-rewrite` and this tree's MIT license. They are `vendored: true`
+/// (the harness loads them) but, being authored in place, are *not* copied from a
+/// `references/` clone during characterization (see `characterize`).
 fn classify_origin(origin: &str) -> Option<(String, &'static str, &'static str, bool)> {
     if let Some(rest) = origin.strip_prefix("references/metta-examples/") {
         Some((format!("metta-examples/{rest}"), "metta-examples", "MIT", true))
     } else if let Some(rest) = origin.strip_prefix("references/metta-pln-experimental/experimental/early-pln/") {
         Some((format!("pln-experimental/{rest}"), "pln-experimental", "AGPL-3.0", false))
+    } else if let Some(rest) = origin.strip_prefix("corpus/realworld/chaining/") {
+        Some((format!("chaining/{rest}"), "chaining-rewrite", "MIT", true))
     } else {
         None
     }
 }
 
-fn characterize(gate_json: &str, manifest_path: &str, dest: &str) -> ExitCode {
+fn characterize(gate_json: &str, manifest_path: &str, dest: &str, merge: bool) -> ExitCode {
     let results: Vec<FileResult> = match fs::read_to_string(gate_json)
         .map_err(|e| e.to_string())
         .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
@@ -696,7 +714,10 @@ fn characterize(gate_json: &str, manifest_path: &str, dest: &str) -> ExitCode {
         };
 
         // Vendor the MIT closure (entry + deps) into `dest`, preserving paths.
-        if vendored {
+        // Skip clean-room rewrites: they are authored directly in the corpus, so
+        // there is no `references/` source to copy (and copying would alias onto
+        // the file itself).
+        if vendored && source != "chaining-rewrite" {
             for f in &closure {
                 if let Some(rel) = corpus_rel(f) {
                     let to = Path::new(dest).join(&rel);
@@ -730,7 +751,93 @@ fn characterize(gate_json: &str, manifest_path: &str, dest: &str) -> ExitCode {
     eprintln!("vendored {copied} MIT file(s) (entries + import closures) into {dest}");
 
     print_characterization(&programs);
-    write_manifest(manifest_path, &programs)
+    if merge {
+        write_manifest_merged(manifest_path, &programs)
+    } else {
+        write_manifest(manifest_path, &programs)
+    }
+}
+
+/// Merge newly characterized `programs` into the existing manifest at `path`,
+/// preserving every existing record except those whose `source` matches a source
+/// present in `programs` (those are fully replaced by the fresh characterization).
+/// Falls back to a fresh write if the manifest is missing or unparseable.
+fn write_manifest_merged(path: &str, programs: &[Program]) -> ExitCode {
+    let existing = match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str::<serde_json::Value>(&text).ok(),
+        Err(_) => None,
+    };
+    let Some(existing) = existing else {
+        eprintln!("warning: no existing manifest to merge into; writing fresh");
+        return write_manifest(path, programs);
+    };
+
+    // Sources being (re)written, so their stale records are dropped first.
+    let new_sources: std::collections::HashSet<String> =
+        programs.iter().map(|p| p.source.clone()).collect();
+
+    let mut merged: Vec<serde_json::Value> = existing
+        .get("programs")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|rec| {
+            rec.get("source")
+                .and_then(|s| s.as_str())
+                .map(|s| !new_sources.contains(s))
+                .unwrap_or(true)
+        })
+        .collect();
+
+    for p in programs {
+        match serde_json::to_value(p) {
+            Ok(v) => merged.push(v),
+            Err(e) => {
+                eprintln!("error: serializing program {}: {e}", p.path);
+                return ExitCode::from(2);
+            }
+        }
+    }
+    merged.sort_by(|a, b| {
+        let pa = a.get("path").and_then(|v| v.as_str()).unwrap_or("");
+        let pb = b.get("path").and_then(|v| v.as_str()).unwrap_or("");
+        pa.cmp(pb)
+    });
+
+    // Preserve the existing top-level shape (schema/gate/sources), swap programs.
+    let mut manifest = existing;
+    // Ensure the chaining-rewrite source is recorded.
+    if let Some(sources) = manifest.get_mut("sources").and_then(|v| v.as_array_mut()) {
+        let has_chaining = sources
+            .iter()
+            .any(|s| s.get("id").and_then(|v| v.as_str()) == Some("chaining-rewrite"));
+        if !has_chaining {
+            sources.push(serde_json::json!({
+                "id": "chaining-rewrite",
+                "url": "corpus/realworld/chaining",
+                "commit": "n/a (clean-room original works)",
+                "license": "MIT",
+                "vendored": true
+            }));
+        }
+    }
+    manifest["programs"] = serde_json::Value::Array(merged.clone());
+
+    match serde_json::to_string_pretty(&manifest) {
+        Ok(json) => {
+            if let Err(e) = fs::write(path, json + "\n") {
+                eprintln!("error: writing manifest {path}: {e}");
+                return ExitCode::from(2);
+            }
+            println!("\nmerged manifest: {path} ({} programs total)", merged.len());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: serializing manifest: {e}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 /// Per-program table, feature frequency x cost ranking, and class histogram.
@@ -820,7 +927,8 @@ fn write_manifest(path: &str, programs: &[Program]) -> ExitCode {
         },
         "sources": [
             { "id": "metta-examples", "url": "https://github.com/trueagi-io/metta-examples", "commit": "125b9524e604dbfc1d52e7b22ac73a2dbdbcb71f", "license": "MIT", "vendored": true },
-            { "id": "pln-experimental", "url": "https://github.com/trueagi-io/pln-experimental", "commit": "5291791005c44a3efeab93fe9ceb3b969eac96dc", "license": "AGPL-3.0", "vendored": false }
+            { "id": "pln-experimental", "url": "https://github.com/trueagi-io/pln-experimental", "commit": "5291791005c44a3efeab93fe9ceb3b969eac96dc", "license": "AGPL-3.0", "vendored": false },
+            { "id": "chaining-rewrite", "url": "corpus/realworld/chaining", "commit": "n/a (clean-room original works)", "license": "MIT", "vendored": true }
         ],
         "programs": programs,
     });
@@ -843,7 +951,7 @@ fn write_manifest(path: &str, programs: &[Program]) -> ExitCode {
 fn main() -> ExitCode {
     let args = Args::parse();
     if let Some(gate_json) = &args.characterize {
-        return characterize(gate_json, &args.manifest, &args.dest);
+        return characterize(gate_json, &args.manifest, &args.dest, args.merge);
     }
     if let Some(file) = &args.one {
         let out = match &args.out {

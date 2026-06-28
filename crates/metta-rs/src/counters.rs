@@ -21,6 +21,13 @@ thread_local! {
     static NATIVE_FALLBACK: Cell<u64> = const { Cell::new(0) };
     static JOINS: Cell<u64> = const { Cell::new(0) };
     static JOIN_MAX_INTERMEDIATE: Cell<u64> = const { Cell::new(0) };
+    // Dynamic-class candidates that did vs did not produce a match in
+    // `single_query`. The *unmatched* count is the precise "wasted scan" signal:
+    // candidates a deeper index could have pruned (vs a large legitimate answer
+    // set, where most visited candidates match and indexing cannot help). Spike
+    // diagnostic for P4 (Engine B deeper indexing).
+    static CAND_MATCHED: Cell<u64> = const { Cell::new(0) };
+    static CAND_UNMATCHED: Cell<u64> = const { Cell::new(0) };
 
     // --- phase profiler (Phase 11) ---
     static PROFILING: Cell<bool> = const { Cell::new(false) };
@@ -30,12 +37,32 @@ thread_local! {
     static MATCH_ATOMS_CALLS: Cell<u64> = const { Cell::new(0) };
     static INTERNS: Cell<u64> = const { Cell::new(0) };
 
-    // --- tier-policy gate (T0) ---
-    // In-MORK reduction attempts skipped by the static cost gate, and attempts
-    // aborted by the wall-clock deadline backstop. Both prove the reducer never
-    // pays the fine-grained pump tax.
-    static GATE_PREEMPTS: Cell<u64> = const { Cell::new(0) };
-    static DEADLINE_DEOPTS: Cell<u64> = const { Cell::new(0) };
+    // --- relational auto-router (Engine C) ---
+    // Forward-chaining `(rule-engine ...)` bangs answered by the in-MORK
+    // set-at-a-time derivation engine (the materialization is committed, then the
+    // bang's result is confirmed by the reference over the saturated space).
+    static RELATIONAL_DERIVES: Cell<u64> = const { Cell::new(0) };
+    /// Times the relational auto-router answered a `(rule-engine ...)` re-run
+    /// *incrementally* (reusing the prior closure + only the added facts' delta)
+    /// rather than recomputing from scratch.
+    static RELATIONAL_INCREMENTAL: Cell<u64> = const { Cell::new(0) };
+    /// Times the relational auto-router answered a recursive *in-loop truth
+    /// revision* query (the revised-belief fixpoint computed by
+    /// [`crate::derive::forward_chain_revised`]).
+    static RELATIONAL_REVISED: Cell<u64> = const { Cell::new(0) };
+    /// Times the auto-router answered a recursive relational query by *tabling*
+    /// ([`crate::derive::tabled_query`]) -- memoized backward chaining.
+    static RELATIONAL_TABLED: Cell<u64> = const { Cell::new(0) };
+    /// Times the auto-router answered a goal-directed *backward proof-search*
+    /// bang via Engine BC ([`crate::resolve::backward_resolve`]).
+    static RELATIONAL_RESOLVED: Cell<u64> = const { Cell::new(0) };
+    /// Times a recognized recursive predicate was answered by *general predicate
+    /// tabling* (memoizing grounded op delegating clause bodies to the interpreter).
+    static PREDICATE_TABLED: Cell<u64> = const { Cell::new(0) };
+    /// Times a bang was answered from the cross-bang reduction memo (a cached
+    /// result reused because it was space-independent or the space epoch was
+    /// unchanged) -- the invalidation-aware runtime (§14.13).
+    static MEMO_HITS: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Pipeline phases attributed by the profiler.
@@ -51,15 +78,9 @@ pub enum Phase {
     Query,
     /// Codec encode/decode.
     Codec,
-    /// Grounded-op execution (host calls).
-    GroundedExec,
-    /// Committing deferred space effects.
-    Commit,
-    /// In-MORK reducer kernel pump (`metta_calculus` rounds).
-    Pump,
 }
 
-const N_PHASES: usize = 8;
+const N_PHASES: usize = 5;
 
 const fn phase_idx(p: Phase) -> usize {
     match p {
@@ -68,9 +89,6 @@ const fn phase_idx(p: Phase) -> usize {
         Phase::Reduce => 2,
         Phase::Query => 3,
         Phase::Codec => 4,
-        Phase::GroundedExec => 5,
-        Phase::Commit => 6,
-        Phase::Pump => 7,
     }
 }
 
@@ -82,9 +100,6 @@ pub struct PhaseTimings {
     pub reduce_ns: u64,
     pub query_ns: u64,
     pub codec_ns: u64,
-    pub grounded_exec_ns: u64,
-    pub commit_ns: u64,
-    pub pump_ns: u64,
     pub atoms_inserted: u64,
     pub match_atoms_calls: u64,
     pub interns: u64,
@@ -112,9 +127,6 @@ pub fn phase_timings() -> PhaseTimings {
         reduce_ns: p[phase_idx(Phase::Reduce)],
         query_ns: p[phase_idx(Phase::Query)],
         codec_ns: p[phase_idx(Phase::Codec)],
-        grounded_exec_ns: p[phase_idx(Phase::GroundedExec)],
-        commit_ns: p[phase_idx(Phase::Commit)],
-        pump_ns: p[phase_idx(Phase::Pump)],
         atoms_inserted: ATOMS_INSERTED.with(|c| c.get()),
         match_atoms_calls: MATCH_ATOMS_CALLS.with(|c| c.get()),
         interns: INTERNS.with(|c| c.get()),
@@ -168,14 +180,40 @@ pub fn record_intern() {
     INTERNS.with(|c| c.set(c.get().saturating_add(1)));
 }
 
-/// Record one in-MORK reduction attempt skipped by the static cost gate.
-pub fn record_gate_preempt() {
-    GATE_PREEMPTS.with(|c| c.set(c.get().saturating_add(1)));
+/// Record one `(rule-engine ...)` materialization answered by the relational
+/// derivation engine (Engine C).
+pub fn record_relational_derive() {
+    RELATIONAL_DERIVES.with(|c| c.set(c.get().saturating_add(1)));
 }
 
-/// Record one in-MORK reduction aborted by the wall-clock deadline backstop.
-pub fn record_deadline_deopt() {
-    DEADLINE_DEOPTS.with(|c| c.set(c.get().saturating_add(1)));
+/// Record one incremental relational re-derivation (delta-only maintenance).
+pub fn record_relational_incremental() {
+    RELATIONAL_INCREMENTAL.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// Record one in-loop truth-revision query answered by the revising engine.
+pub fn record_relational_revised() {
+    RELATIONAL_REVISED.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// Record one recursive relational query answered by the tabling engine.
+pub fn record_relational_tabled() {
+    RELATIONAL_TABLED.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// Record one backward proof-search bang answered by Engine BC.
+pub fn record_relational_resolved() {
+    RELATIONAL_RESOLVED.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// Record one predicate call answered by general predicate tabling.
+pub fn record_predicate_tabled() {
+    PREDICATE_TABLED.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// Record one bang answered from the cross-bang reduction memo.
+pub fn record_memo_hit() {
+    MEMO_HITS.with(|c| c.set(c.get().saturating_add(1)));
 }
 
 /// A snapshot of the thread-local counters.
@@ -189,15 +227,23 @@ pub struct QueryCounters {
     pub native_matched: u64,
     /// Indexed candidates that fell back to decode + `match_atoms`.
     pub native_fallback: u64,
+    /// Dynamic candidates that produced at least one match (legitimate answer).
+    pub cand_matched: u64,
+    /// Dynamic candidates that produced no match (prunable "wasted scan").
+    pub cand_unmatched: u64,
     /// Number of native conjunctive joins executed (planner path taken).
     pub joins: u64,
     /// Largest intermediate accumulator size seen across those joins (the proof
     /// that selectivity ordering keeps intermediates small).
     pub join_max_intermediate: u64,
-    /// In-MORK reduction attempts skipped by the static cost gate (T0).
-    pub gate_preempts: u64,
-    /// In-MORK reductions aborted by the wall-clock deadline backstop (T0).
-    pub deadline_deopts: u64,
+    /// `(rule-engine ...)` materializations answered by the relational engine.
+    pub relational_derives: u64,
+    pub relational_incremental: u64,
+    pub relational_revised: u64,
+    pub relational_tabled: u64,
+    pub relational_resolved: u64,
+    pub predicate_tabled: u64,
+    pub memo_hits: u64,
 }
 
 /// Reset the thread-local counters to zero (including phase timers).
@@ -208,8 +254,15 @@ pub fn reset() {
     NATIVE_FALLBACK.with(|c| c.set(0));
     JOINS.with(|c| c.set(0));
     JOIN_MAX_INTERMEDIATE.with(|c| c.set(0));
-    GATE_PREEMPTS.with(|c| c.set(0));
-    DEADLINE_DEOPTS.with(|c| c.set(0));
+    CAND_MATCHED.with(|c| c.set(0));
+    CAND_UNMATCHED.with(|c| c.set(0));
+    RELATIONAL_DERIVES.with(|c| c.set(0));
+    RELATIONAL_INCREMENTAL.with(|c| c.set(0));
+    RELATIONAL_REVISED.with(|c| c.set(0));
+    RELATIONAL_TABLED.with(|c| c.set(0));
+    RELATIONAL_RESOLVED.with(|c| c.set(0));
+    PREDICATE_TABLED.with(|c| c.set(0));
+    MEMO_HITS.with(|c| c.set(0));
     reset_phases();
 }
 
@@ -220,10 +273,17 @@ pub fn snapshot() -> QueryCounters {
         candidates_visited: CANDIDATES.with(|c| c.get()),
         native_matched: NATIVE_MATCHED.with(|c| c.get()),
         native_fallback: NATIVE_FALLBACK.with(|c| c.get()),
+        cand_matched: CAND_MATCHED.with(|c| c.get()),
+        cand_unmatched: CAND_UNMATCHED.with(|c| c.get()),
         joins: JOINS.with(|c| c.get()),
         join_max_intermediate: JOIN_MAX_INTERMEDIATE.with(|c| c.get()),
-        gate_preempts: GATE_PREEMPTS.with(|c| c.get()),
-        deadline_deopts: DEADLINE_DEOPTS.with(|c| c.get()),
+        relational_derives: RELATIONAL_DERIVES.with(|c| c.get()),
+        relational_incremental: RELATIONAL_INCREMENTAL.with(|c| c.get()),
+        relational_revised: RELATIONAL_REVISED.with(|c| c.get()),
+        relational_tabled: RELATIONAL_TABLED.with(|c| c.get()),
+        relational_resolved: RELATIONAL_RESOLVED.with(|c| c.get()),
+        predicate_tabled: PREDICATE_TABLED.with(|c| c.get()),
+        memo_hits: MEMO_HITS.with(|c| c.get()),
     }
 }
 
@@ -240,6 +300,17 @@ pub(crate) fn record_native(resolved_natively: bool) {
         NATIVE_MATCHED.with(|c| c.set(c.get().saturating_add(1)));
     } else {
         NATIVE_FALLBACK.with(|c| c.set(c.get().saturating_add(1)));
+    }
+}
+
+/// Record the disposition of one dynamic candidate: whether `match_atoms`
+/// produced at least one binding. Spike diagnostic (P4): the unmatched count is
+/// the prunable "wasted scan", distinct from a large legitimate answer set.
+pub(crate) fn record_candidate_match(matched: bool) {
+    if matched {
+        CAND_MATCHED.with(|c| c.set(c.get().saturating_add(1)));
+    } else {
+        CAND_UNMATCHED.with(|c| c.set(c.get().saturating_add(1)));
     }
 }
 

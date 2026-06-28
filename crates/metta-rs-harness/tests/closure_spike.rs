@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use hyperon_atom::Atom;
 use metta_rs::kernel_adapter::{exec, expr, new_var, symbol, var_ref, KernelSpace};
-use metta_rs::reducer::Budget;
+use metta_rs::kernel_adapter::Budget;
 use metta_rs::{codec, GroundedRegistry};
 use metta_rs_harness::{run, Backend};
 

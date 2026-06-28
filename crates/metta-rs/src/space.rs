@@ -101,37 +101,42 @@ impl MorkSpace {
 
         // Indexed (fully-ground) candidates: native byte-unification, with a
         // per-candidate fallback to decode + `match_atoms` if native matching
-        // cannot complete soundly (or the query is not byte-encodable).
-        match crate::codec::QueryScratch::encode(query) {
-            Ok(scratch) => {
-                store.for_each_indexed_match(self.namespace, query, |cand_bytes| {
-                    candidate_count += 1;
-                    match native::native_match(scratch.bytes(), scratch.vars(), cand_bytes, g) {
-                        NativeOutcome::Matched(bindings) => {
-                            crate::counters::record_native(true);
-                            if ground_query {
-                                result.push(bindings);
-                            } else {
-                                result.push(bindings.narrow_vars(&query_vars));
+        // cannot complete soundly (or the query is not byte-encodable). Skipped
+        // entirely when the namespace has no indexed atoms (an all-dynamic,
+        // rule-only program like SICP): the `QueryScratch::encode` + trie descent
+        // would be pure per-dispatch waste, and rule dispatch is the hot path.
+        if store.has_indexed_atoms(self.namespace) {
+            match crate::codec::QueryScratch::encode(query) {
+                Ok(scratch) => {
+                    store.for_each_indexed_match(self.namespace, query, |cand_bytes| {
+                        candidate_count += 1;
+                        match native::native_match(scratch.bytes(), scratch.vars(), cand_bytes, g) {
+                            NativeOutcome::Matched(bindings) => {
+                                crate::counters::record_native(true);
+                                if ground_query {
+                                    result.push(bindings);
+                                } else {
+                                    result.push(bindings.narrow_vars(&query_vars));
+                                }
+                            }
+                            NativeOutcome::NoMatch => {
+                                crate::counters::record_native(true);
+                            }
+                            NativeOutcome::Unsupported => {
+                                crate::counters::record_native(false);
+                                confirm_decoded(cand_bytes, query, &query_vars, g, &mut result);
                             }
                         }
-                        NativeOutcome::NoMatch => {
-                            crate::counters::record_native(true);
-                        }
-                        NativeOutcome::Unsupported => {
-                            crate::counters::record_native(false);
-                            confirm_decoded(cand_bytes, query, &query_vars, g, &mut result);
-                        }
-                    }
-                });
-            }
-            Err(err) => {
-                log::debug!("MorkSpace::single_query: query not encodable ({err}); decoding indexed candidates");
-                store.for_each_indexed_match(self.namespace, query, |cand_bytes| {
-                    candidate_count += 1;
-                    crate::counters::record_native(false);
-                    confirm_decoded(cand_bytes, query, &query_vars, g, &mut result);
-                });
+                    });
+                }
+                Err(err) => {
+                    log::debug!("MorkSpace::single_query: query not encodable ({err}); decoding indexed candidates");
+                    store.for_each_indexed_match(self.namespace, query, |cand_bytes| {
+                        candidate_count += 1;
+                        crate::counters::record_native(false);
+                        confirm_decoded(cand_bytes, query, &query_vars, g, &mut result);
+                    });
+                }
             }
         }
 
@@ -141,19 +146,70 @@ impl MorkSpace {
         // so a join's many probes do not each re-decode the whole dynamic class.
         match store.dynamic_candidates_cached(self.namespace) {
             Ok(dynamic) => {
-                for (entry, _occurrence) in dynamic.iter() {
+                // Head-index probe: a dispatch query `(= (Head args) $x)` visits only
+                // its bucket (+ the catch-all of variable-headed atoms); a query with
+                // a variable at the dispatch position visits every bucket (sound, no
+                // pruning). This replaces the linear scan of the whole dynamic class.
+                let qkey = crate::store::dispatch_hash(query);
+                dynamic.for_each_candidate(qkey, |(entry, _occurrence)| {
                     candidate_count += 1;
                     counters::record_match_atoms();
-                    for bindings in match_atoms(entry, query) {
-                        result.push(bindings.narrow_vars(&query_vars));
+                    // The cache holds variable rules with fixed (build-time) names.
+                    // `match_atoms` needs the stored atom's variables fresh per query
+                    // (decode used to provide this); freshen a variable-bearing entry
+                    // with a cheap rename instead of re-decoding it from bytes. Var-
+                    // free entries (incl. live groundeds) are matched directly.
+                    let mut matched = false;
+                    if atom_has_variable(entry) {
+                        let fresh = freshen_vars(entry, &mut std::collections::HashMap::new());
+                        for bindings in match_atoms(&fresh, query) {
+                            matched = true;
+                            result.push(bindings.narrow_vars(&query_vars));
+                        }
+                    } else {
+                        for bindings in match_atoms(entry, query) {
+                            matched = true;
+                            result.push(bindings.narrow_vars(&query_vars));
+                        }
                     }
-                }
+                    counters::record_candidate_match(matched);
+                });
             }
             Err(err) => log::warn!("MorkSpace::single_query: dynamic enumeration failed: {err}"),
         }
 
         crate::counters::record_query(candidate_count);
         result
+    }
+}
+
+/// Whether `atom` contains a variable (a stored variable rule). Grounded-only or
+/// purely-symbolic atoms return false and need no per-query freshening.
+fn atom_has_variable(atom: &Atom) -> bool {
+    match atom {
+        Atom::Variable(_) => true,
+        Atom::Expression(e) => e.children().iter().any(atom_has_variable),
+        _ => false,
+    }
+}
+
+/// Alpha-rename every variable in `atom` to a fresh unique variable (consistently
+/// within the atom, via `map`). Replaces the implicit freshening that decoding a
+/// stored rule from bytes used to provide, so a *cached* variable rule can be
+/// `match_atoms`-ed without variable capture across queries. Groundeds keep their
+/// shared `Rc` (only variables are renamed), preserving live-state semantics.
+fn freshen_vars(atom: &Atom, map: &mut std::collections::HashMap<VariableAtom, VariableAtom>) -> Atom {
+    match atom {
+        Atom::Variable(v) => {
+            let fresh = map
+                .entry(v.clone())
+                .or_insert_with(|| v.clone().make_unique());
+            Atom::Variable(fresh.clone())
+        }
+        Atom::Expression(e) => {
+            Atom::expr(e.children().iter().map(|c| freshen_vars(c, map)).collect::<Vec<_>>())
+        }
+        other => other.clone(),
     }
 }
 

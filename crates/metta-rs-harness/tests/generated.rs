@@ -202,7 +202,6 @@ fn generate_composed(rng: &mut Lcg) -> String {
 #[test]
 fn generated_composed_programs_match_rg() {
     let mut failures = Vec::new();
-    let mut any_in_mork = false;
 
     for seed in 0..200u64 {
         let mut rng = Lcg::new(seed ^ 0x2545_F491_4F6C_DD1D);
@@ -211,10 +210,6 @@ fn generated_composed_programs_match_rg() {
 
         let rg = run(Backend::ReferenceGrounding, &scenario);
         let tmc = run(Backend::TieredCompiled, &scenario);
-
-        if tmc.metrics.deopts == 0 && tmc.metrics.reducer_steps > 0 {
-            any_in_mork = true;
-        }
 
         let divergences = compare(&rg, &tmc);
         if !divergences.is_empty() {
@@ -225,12 +220,15 @@ fn generated_composed_programs_match_rg() {
         }
     }
 
+    // Correctness (RG parity) is the guarantee. These randomly-composed shapes
+    // are not in the native evaluator's fine-grained subset, so they deopt to the
+    // reference (the in-MORK fine-grained reducer that used to take some of them
+    // was retired -- it had no corpus consumer); parity still holds.
     assert!(
         failures.is_empty(),
         "TM-C vs RG divergences on generated composed programs:\n{}",
         failures.join("\n\n")
     );
-    assert!(any_in_mork, "expected at least some generated composed programs to reduce in-MORK");
 }
 
 /// A random arithmetic expression over `+`/`-`/`*` and small integer literals

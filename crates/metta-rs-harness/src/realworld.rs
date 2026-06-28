@@ -98,6 +98,48 @@ pub fn all() -> Vec<SourceScenario> {
         .collect()
 }
 
+/// The full corpus minus the multi-second programs (`wall_us > max_wall_us` on
+/// the reference). Used by the standing full-corpus parity gate so that every
+/// program it runs finishes well within a worker timeout: a Rust worker thread
+/// cannot be killed, so a *timed-out* run keeps executing and allocating in the
+/// background. Abandoning several heavy runs at once is what OOM-killed the test;
+/// restricting to quick programs means nothing is ever abandoned. The excluded
+/// heavy programs are covered by the `speedup --corpus all` bin (killable per
+/// measurement) instead.
+pub fn all_quick(max_wall_us: u64) -> Vec<SourceScenario> {
+    let Some(root) = corpus_root() else {
+        return Vec::new();
+    };
+    manifest_programs()
+        .iter()
+        .filter(|p| p.vendored && p.wall_us <= max_wall_us)
+        .filter_map(|p| scenario_for(&root, p))
+        .collect()
+}
+
+/// A curated set of the *heavy* real-world programs (multi-second on the
+/// reference): the numeric-recursion class that dominates real-world runtime.
+/// Used by the speedup benchmark to show both where native wins and where
+/// programs still deopt to the reference (parity). Kept out of `representative`
+/// (which caps wall time for the fast test/profile gates).
+pub fn stress() -> Vec<SourceScenario> {
+    const HEAVY: &[&str] = &[
+        "metta-examples/perfect-numbers/basic.metta",
+        "metta-examples/fizzbuzz/constructive.metta",
+        "metta-examples/SICP_book/chapter_1_3.metta",
+        "metta-examples/game_of_clue/game_of_clue.metta",
+    ];
+    let Some(root) = corpus_root() else {
+        return Vec::new();
+    };
+    let progs = manifest_programs();
+    HEAVY
+        .iter()
+        .filter_map(|rel| progs.iter().find(|p| p.path == *rel))
+        .filter_map(|p| scenario_for(&root, p))
+        .collect()
+}
+
 /// A fast, class-balanced representative subset for the standing differential
 /// and profile gates: up to `per_class` of the fastest vendored programs per
 /// primary class, excluding any whose reference wall time exceeds `max_wall_us`

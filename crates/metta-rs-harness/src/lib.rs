@@ -6,6 +6,8 @@
 //! met yet are expressed as runnable-but-red entries classified against an
 //! `expected_fail` set by [`report`].
 
+#[cfg(feature = "reducer")]
+pub mod accel_tabling;
 pub mod backend;
 pub mod counters;
 pub mod corpus;

@@ -5,6 +5,358 @@
   },
   "programs": [
     {
+      "bangs": 4,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": true,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/backward_via_forward.metta",
+      "path": "chaining/backward_via_forward.metta",
+      "result_count": 46,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 674505
+    },
+    {
+      "bangs": 4,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/dtl/curried.metta",
+      "path": "chaining/dtl/curried.metta",
+      "result_count": 4,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 106833
+    },
+    {
+      "bangs": 1,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/dtl/forward.metta",
+      "path": "chaining/dtl/forward.metta",
+      "result_count": 1,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 44525
+    },
+    {
+      "bangs": 4,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/dtl/synthesize.metta",
+      "path": "chaining/dtl/synthesize.metta",
+      "result_count": 4,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 165367
+    },
+    {
+      "bangs": 7,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/inference_control.metta",
+      "path": "chaining/inference_control.metta",
+      "result_count": 7,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 2774357
+    },
+    {
+      "bangs": 4,
+      "class": "stateful",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": true,
+        "nondet": true,
+        "recursion": true,
+        "relational": true,
+        "stateful": true,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/iterative.metta",
+      "path": "chaining/iterative.metta",
+      "result_count": 11,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 163419
+    },
+    {
+      "bangs": 3,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/lambda_abstraction.metta",
+      "path": "chaining/lambda_abstraction.metta",
+      "result_count": 3,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 72005
+    },
+    {
+      "bangs": 1,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": true,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/metamath/pc_backward.metta",
+      "path": "chaining/metamath/pc_backward.metta",
+      "result_count": 9,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 54598
+    },
+    {
+      "bangs": 4,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": true,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/metamath/pc_density.metta",
+      "path": "chaining/metamath/pc_density.metta",
+      "result_count": 6,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 147556
+    },
+    {
+      "bangs": 3,
+      "class": "stateful",
+      "features": {
+        "arithmetic": false,
+        "control": true,
+        "multi_result": true,
+        "nondet": true,
+        "recursion": false,
+        "relational": true,
+        "stateful": true,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/metamath/pc_forward.metta",
+      "path": "chaining/metamath/pc_forward.metta",
+      "result_count": 141,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 853816
+    },
+    {
+      "bangs": 2,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": true,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/modal_logic.metta",
+      "path": "chaining/modal_logic.metta",
+      "result_count": 1,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 123632
+    },
+    {
+      "bangs": 3,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/prob_chaining.metta",
+      "path": "chaining/prob_chaining.metta",
+      "result_count": 3,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 598694
+    },
+    {
+      "bangs": 4,
+      "class": "relational",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/proof_tree.metta",
+      "path": "chaining/proof_tree.metta",
+      "result_count": 4,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 113518
+    },
+    {
+      "bangs": 4,
+      "class": "numeric-recursion",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": true,
+        "nondet": true,
+        "recursion": true,
+        "relational": false,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/subtyping.metta",
+      "path": "chaining/subtyping.metta",
+      "result_count": 31,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 2938530
+    },
+    {
+      "bangs": 3,
+      "class": "numeric-recursion",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": true,
+        "nondet": true,
+        "recursion": true,
+        "relational": false,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/synthesis.metta",
+      "path": "chaining/synthesis.metta",
+      "result_count": 4,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 243475
+    },
+    {
+      "bangs": 2,
+      "class": "numeric",
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": true,
+        "nondet": true,
+        "recursion": false,
+        "relational": false,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "corpus/realworld/chaining/synthesis_superpose.metta",
+      "path": "chaining/synthesis_superpose.metta",
+      "result_count": 3,
+      "source": "chaining-rewrite",
+      "vendored": true,
+      "wall_us": 9450
+    },
+    {
       "bangs": 22,
       "class": "numeric-recursion",
       "features": {
@@ -888,6 +1240,136 @@
       "wall_us": 11576
     },
     {
+      "bangs": 4,
+      "class": "relational",
+      "features": {
+        "arithmetic": false,
+        "control": true,
+        "multi_result": true,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": true,
+        "types": false
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "references/lib_nal.metta NAL-1/2/5 closure, forward-chained (adapted)",
+      "path": "metta-examples/nal/nal_closure.metta",
+      "result_count": 8,
+      "source": "nal-pln-adapted",
+      "vendored": true,
+      "wall_us": 3269198
+    },
+    {
+      "bangs": 5,
+      "class": "relational",
+      "deps": [
+        "metta-examples/nal/lib_nal.metta",
+        "metta-examples/nal/nal_stdlib.metta"
+      ],
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": true,
+        "types": false
+      },
+      "license": "MIT",
+      "multi_file": true,
+      "origin": "references/lib_nal.metta truth-carrying NAL deduction closure, best-confidence (adapted)",
+      "path": "metta-examples/nal/nal_closure_tv.metta",
+      "result_count": 4,
+      "source": "nal-pln-adapted",
+      "vendored": true,
+      "wall_us": 675446,
+      "working_dir": "metta-examples/nal"
+    },
+    {
+      "bangs": 22,
+      "class": "nondeterministic",
+      "deps": [
+        "metta-examples/nal/lib_nal.metta",
+        "metta-examples/nal/nal_stdlib.metta"
+      ],
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": true,
+        "recursion": false,
+        "relational": false,
+        "stateful": false,
+        "types": false
+      },
+      "license": "MIT",
+      "multi_file": true,
+      "origin": "references/OpenNARS-for-Applications/examples/nal/*.nal + references/lib_nal.metta (adapted)",
+      "path": "metta-examples/nal/nal_inference.metta",
+      "result_count": 22,
+      "source": "nal-pln-adapted",
+      "vendored": true,
+      "wall_us": 2027012,
+      "working_dir": "metta-examples/nal"
+    },
+    {
+      "bangs": 2,
+      "class": "relational",
+      "deps": [
+        "metta-examples/nal/lib_nal.metta",
+        "metta-examples/nal/nal_stdlib.metta"
+      ],
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": false
+      },
+      "license": "MIT",
+      "multi_file": true,
+      "origin": "references/lib_nal.metta in-loop truth-revision closure (DeductionRevision diamond), propagation to fixpoint (adapted)",
+      "path": "metta-examples/nal/nal_revision.metta",
+      "result_count": 4,
+      "source": "nal-pln-adapted",
+      "vendored": true,
+      "wall_us": 50000,
+      "working_dir": "metta-examples/nal"
+    },
+    {
+      "bangs": 9,
+      "class": "nondeterministic",
+      "deps": [
+        "metta-examples/nal/lib_nal.metta",
+        "metta-examples/nal/nal_stdlib.metta"
+      ],
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": true,
+        "recursion": false,
+        "relational": false,
+        "stateful": false,
+        "types": false
+      },
+      "license": "MIT",
+      "multi_file": true,
+      "origin": "references/OpenNARS-for-Applications/examples/nal/{numbers,symmetry,door}.nal + references/lib_nal.metta NAL-7 (adapted)",
+      "path": "metta-examples/nal/nal_temporal.metta",
+      "result_count": 9,
+      "source": "nal-pln-adapted",
+      "vendored": true,
+      "wall_us": 801793,
+      "working_dir": "metta-examples/nal"
+    },
+    {
       "bangs": 1,
       "class": "numeric-recursion",
       "features": {
@@ -908,6 +1390,60 @@
       "source": "metta-examples",
       "vendored": true,
       "wall_us": 3190024
+    },
+    {
+      "bangs": 4,
+      "class": "relational",
+      "deps": [
+        "metta-examples/pln/lib_pln.metta",
+        "metta-examples/pln/pln_stdlib.metta"
+      ],
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": false,
+        "recursion": true,
+        "relational": true,
+        "stateful": true,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": true,
+      "origin": "references/PLN/examples/DeductionRevision.metta as a valued closure via lib_pln Truth__Deduction (adapted)",
+      "path": "metta-examples/pln/pln_closure_tv.metta",
+      "result_count": 3,
+      "source": "nal-pln-adapted",
+      "vendored": true,
+      "wall_us": 1189303,
+      "working_dir": "metta-examples/pln"
+    },
+    {
+      "bangs": 18,
+      "class": "nondeterministic",
+      "deps": [
+        "metta-examples/pln/lib_pln.metta",
+        "metta-examples/pln/pln_stdlib.metta"
+      ],
+      "features": {
+        "arithmetic": true,
+        "control": true,
+        "multi_result": false,
+        "nondet": true,
+        "recursion": false,
+        "relational": false,
+        "stateful": false,
+        "types": true
+      },
+      "license": "MIT",
+      "multi_file": true,
+      "origin": "references/PLN/examples + ruletests + references/lib_pln.metta (adapted)",
+      "path": "metta-examples/pln/pln_inference.metta",
+      "result_count": 18,
+      "source": "nal-pln-adapted",
+      "vendored": true,
+      "wall_us": 1729870,
+      "working_dir": "metta-examples/pln"
     },
     {
       "bangs": 2,
@@ -996,6 +1532,28 @@
       "source": "metta-examples",
       "vendored": true,
       "wall_us": 7666
+    },
+    {
+      "bangs": 1,
+      "class": "relational",
+      "features": {
+        "arithmetic": false,
+        "control": true,
+        "multi_result": true,
+        "nondet": true,
+        "recursion": true,
+        "relational": true,
+        "stateful": false,
+        "types": false
+      },
+      "license": "MIT",
+      "multi_file": false,
+      "origin": "demand-driven recursive reachability (unique (reach src)); routed to in-MORK closure (adapted)",
+      "path": "metta-examples/relational/demand_reach.metta",
+      "result_count": 8,
+      "source": "nal-pln-adapted",
+      "vendored": true,
+      "wall_us": 244041
     },
     {
       "bangs": 1,
@@ -1189,6 +1747,13 @@
       "license": "AGPL-3.0",
       "url": "https://github.com/trueagi-io/pln-experimental",
       "vendored": false
+    },
+    {
+      "commit": "n/a (clean-room original works)",
+      "id": "chaining-rewrite",
+      "license": "MIT",
+      "url": "corpus/realworld/chaining",
+      "vendored": true
     }
   ]
 }

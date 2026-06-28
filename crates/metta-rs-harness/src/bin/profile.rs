@@ -59,6 +59,11 @@ struct Args {
     /// fixed-scale cells, for allocation-budget regression tracking.
     #[arg(long, default_value_t = false)]
     realworld: bool,
+    /// Which real-world set to profile when `--realworld` is set:
+    /// `representative` (default, wall-capped class-balanced subset), `all` (every
+    /// vendored program), or `stress` (the curated heavy numeric/match programs).
+    #[arg(long, default_value = "representative")]
+    rw_set: String,
 }
 
 /// One profiled cell (a (class, scale, backend) measurement).
@@ -73,6 +78,8 @@ struct Cell {
     wall_us: u64,
     queries: u64,
     candidates_visited: u64,
+    #[serde(default)]
+    cand_unmatched: u64,
     reducer_steps: u64,
     deopts: u64,
     phases: PhaseMetrics,
@@ -127,6 +134,7 @@ fn cell_from(
         wall_us: rec.metrics.wall_us,
         queries: rec.metrics.queries,
         candidates_visited: rec.metrics.candidates_visited,
+        cand_unmatched: rec.metrics.cand_unmatched,
         reducer_steps: rec.metrics.reducer_steps,
         deopts: rec.metrics.deopts,
         phases: rec.metrics.phases,
@@ -167,8 +175,12 @@ fn collect_cells(workloads: &[Workload], backends: &[Backend], repeats: usize) -
 /// Profile the representative real-world corpus as fixed-scale (`scale=1`) cells.
 /// These are single-scale (no exponent fit) but feed the per-cell allocation
 /// budget gate, so real third-party programs guard against allocation regressions.
-fn collect_realworld_cells(backends: &[Backend], repeats: usize) -> Vec<Cell> {
-    let scenarios = metta_rs_harness::realworld::representative();
+fn collect_realworld_cells(backends: &[Backend], repeats: usize, rw_set: &str) -> Vec<Cell> {
+    let scenarios = match rw_set {
+        "all" => metta_rs_harness::realworld::all(),
+        "stress" => metta_rs_harness::realworld::stress(),
+        _ => metta_rs_harness::realworld::representative(),
+    };
     let mut cells = Vec::new();
     for scenario in &scenarios {
         let class = format!("rw.{}", scenario.id.trim_start_matches("realworld."));
@@ -197,9 +209,9 @@ fn print_table(cells: &[Cell]) {
     // per-run setup (stdlib build) that is intentionally unattributed; compare
     // phases to each other and across scales, not as a fraction of `wall`.
     println!(
-        "{:<12} {:>6} {:>5} {:>9} {:>8} {:>8} {:>8} {:>8} {:>8} {:>9} {:>7}  notes",
+        "{:<12} {:>6} {:>5} {:>9} {:>8} {:>8} {:>8} {:>8} {:>9} {:>9} {:>7}  notes",
         "class", "scale", "be", "wall_us", "load_us", "query_us", "codec_us", "reduce_us",
-        "pump_us", "cands", "qcalls"
+        "cands", "unmatched", "qcalls"
     );
     for cell in cells {
         let p = &cell.phases;
@@ -211,7 +223,7 @@ fn print_table(cells: &[Cell]) {
             String::new()
         };
         println!(
-            "{:<12} {:>6} {:>5} {:>9} {:>8} {:>8} {:>8} {:>8} {:>8} {:>9} {:>7}  {}",
+            "{:<12} {:>6} {:>5} {:>9} {:>8} {:>8} {:>8} {:>8} {:>9} {:>9} {:>7}  {}",
             cell.class,
             cell.scale,
             cell.backend,
@@ -220,8 +232,8 @@ fn print_table(cells: &[Cell]) {
             us(p.query_ns),
             us(p.codec_ns),
             us(p.reduce_ns),
-            us(p.pump_ns),
             cell.candidates_visited,
+            cell.cand_unmatched,
             cell.queries,
             notes,
         );
@@ -332,7 +344,7 @@ fn main() -> ExitCode {
     let workloads: Vec<Workload> = taxonomy::taxonomy(&small, &large);
     let mut cells = collect_cells(&workloads, &backends, repeats);
     if args.realworld {
-        cells.extend(collect_realworld_cells(&backends, repeats));
+        cells.extend(collect_realworld_cells(&backends, repeats, &args.rw_set));
     }
     print_table(&cells);
 

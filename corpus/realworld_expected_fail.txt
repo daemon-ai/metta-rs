@@ -16,5 +16,21 @@
 #  - include_test: a multi-file program whose function definitions come from
 #    `(import! ...)` at runtime, so the tiered reducer (built from the source
 #    file's equations only) cannot soundly answer it.
+#  - traverser.creation: a `new-state`/`get-state`/`addE` stateful program. RG and
+#    RM agree (the space engine is correct); the divergence is the tiered harness's
+#    per-bang evaluation model (`run` one `!` at a time) vs `Metta::run` over the
+#    whole program -- the cross-bang state (`node#`) is not set up the same way, so
+#    `get-state` errors. Same class as asc_rules; resolving it needs the
+#    dependency-tracking runtime / incremental-state engine (Sec 14). Previously
+#    this program hit the compiled-MORK timeout and was never scored; the bounded
+#    fallback (Stage 0) now lets it complete and surfaces the seam divergence.
+#
+# The adapted NAL/PLN reasoning programs (nal.nal_inference, nal.nal_temporal,
+# pln.pln_inference) were previously listed here: their `|-`/`|~`/`|-t` operators
+# come from `(import! ...)`-ed modules, so the tiered reducer (built from the
+# entry file's equations) returned them unreduced. The reducer now deopts when a
+# result still contains a head defined in the loaded space (an imported rule), so
+# these reach RG-vs-TM-C parity and are no longer expected failures.
 realworld.deontic_logic.maker_atlas_examples.sky_primitives.asc_rules.asc_rules
 realworld.deontic_logic.maker_atlas_examples.sky_primitives.spark_artifact.include_test
+realworld.traverser.creation

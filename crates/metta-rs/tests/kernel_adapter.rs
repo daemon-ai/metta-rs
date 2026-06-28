@@ -9,7 +9,7 @@ use hyperon_atom::Atom;
 use metta_rs::codec;
 use metta_rs::grounded::GroundedRegistry;
 use metta_rs::kernel_adapter::{exec, expr, new_var, symbol, var_ref, KernelSpace};
-use metta_rs::reducer::Budget;
+use metta_rs::kernel_adapter::Budget;
 
 fn edge(a: &str, b: &str) -> Vec<u8> {
     expr(&[&symbol("e"), &symbol(a), &symbol(b)])

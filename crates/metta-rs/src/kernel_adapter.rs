@@ -26,7 +26,37 @@ use mork::space::Space;
 use mork_expr::{item_byte, Tag};
 use pathmap::zipper::{ZipperIteration, ZipperMoving};
 
-use crate::reducer::Budget;
+/// Resource bound for a kernel run: a step (record-firing) count and/or a
+/// wall-clock deadline. [`KernelSpace::run`]/[`KernelSpace::run_to_fixpoint`]
+/// check both between firings, and Engine C's relational materializers
+/// ([`crate::derive`]) pass a deadline so a heavy derivation aborts to the
+/// reference instead of running unbounded.
+#[derive(Debug, Clone, Copy)]
+pub struct Budget {
+    /// Maximum record firings before the run suspends.
+    pub max_steps: u64,
+    /// Maximum results to produce.
+    pub max_results: usize,
+    /// Optional wall-clock deadline.
+    pub deadline: Option<Instant>,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self {
+            max_steps: u64::MAX,
+            max_results: usize::MAX,
+            deadline: None,
+        }
+    }
+}
+
+impl Budget {
+    /// An unbounded budget (run to completion).
+    pub fn unbounded() -> Self {
+        Self::default()
+    }
+}
 
 /// Maximum value representable in a compact tag payload (arity / symbol length /
 /// var index must each be `< 64`).
@@ -131,6 +161,12 @@ impl KernelSpace {
     /// Insert an encoded atom or `(exec ..)` record at a raw root path.
     pub fn insert_encoded(&mut self, bytes: &[u8]) {
         self.space.btm.insert(bytes, ());
+    }
+
+    /// Remove an encoded atom (the inverse of [`insert_encoded`]); returns whether
+    /// it was present. Used by the semi-naive engine to clear a round's delta tags.
+    pub fn remove_encoded(&mut self, bytes: &[u8]) -> bool {
+        self.space.btm.remove(bytes).is_some()
     }
 
     /// All stored raw paths (read-back for extraction / tests).

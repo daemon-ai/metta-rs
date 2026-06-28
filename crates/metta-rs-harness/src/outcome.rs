@@ -87,10 +87,35 @@ pub struct Metrics {
     pub queries: u64,
     /// Total candidate atoms the prefilter visited across those queries.
     pub candidates_visited: u64,
+    /// Dynamic candidates that produced no match (prunable "wasted scan"). Spike
+    /// diagnostic (P4): high vs `candidates_visited` => scan-bound/prunable; low
+    /// => answer-set-bound (a large legitimate result the index cannot prune).
+    #[serde(default)]
+    pub cand_unmatched: u64,
     /// Bang expressions evaluated via the tiered reducer (0 for non-TM backends).
     pub reducer_steps: u64,
     /// Of those, how many deopted to the reference interpreter (0 for non-TM).
     pub deopts: u64,
+    /// `(rule-engine ...)` bangs answered by the in-MORK relational engine (C).
+    #[serde(default)]
+    pub relational_derives: u64,
+    #[serde(default)]
+    pub relational_incremental: u64,
+    /// In-loop truth-revision queries answered by the revising engine (C).
+    #[serde(default)]
+    pub relational_revised: u64,
+    /// Recursive relational queries answered by the tabling engine (C).
+    #[serde(default)]
+    pub relational_tabled: u64,
+    /// Backward proof-search bangs answered by Engine BC.
+    #[serde(default)]
+    pub relational_resolved: u64,
+    /// Predicate calls answered by general predicate tabling.
+    #[serde(default)]
+    pub predicate_tabled: u64,
+    /// Bangs answered from the cross-bang reduction memo (invalidation-aware runtime).
+    #[serde(default)]
+    pub memo_hits: u64,
     /// Per-phase wall nanoseconds (Phase 11 profiler; all 0 unless profiling on).
     /// Phases nest: `reduce_ns` >= `query_ns` >= `codec_ns` done inside it.
     #[serde(default)]
@@ -105,9 +130,6 @@ pub struct PhaseMetrics {
     pub reduce_ns: u64,
     pub query_ns: u64,
     pub codec_ns: u64,
-    pub grounded_exec_ns: u64,
-    pub commit_ns: u64,
-    pub pump_ns: u64,
     pub atoms_inserted: u64,
     pub match_atoms_calls: u64,
     pub interns: u64,

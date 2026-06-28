@@ -3,8 +3,9 @@
 //! `metta-rs` implements a Hyperon `Space`/`SpaceMut` backend ([`MorkSpace`])
 //! whose storage is a MORK `PathMap` trie. Matching reuses Hyperon's own
 //! matcher, so the supported (symbolic + primitive-grounded) subset is
-//! bit-for-bit compatible with `GroundingSpace`. The MORK-native reducer
-//! (Deliverable B) is scaffolded in [`reducer`] and currently deoptimizes.
+//! bit-for-bit compatible with `GroundingSpace`. Fine-grained reduction is the
+//! native evaluator ([`eval`], Engine A); set-at-a-time relational derivation is
+//! the in-MORK kernel ([`derive`], Engine C).
 
 pub mod bindings;
 pub mod codec;
@@ -19,7 +20,6 @@ pub mod join;
 pub mod namespace;
 pub mod native;
 pub mod query;
-pub mod reducer;
 pub mod space;
 pub mod store;
 
@@ -36,20 +36,22 @@ pub use store::MorkStore;
 pub use ::mork as kernel;
 
 /// Safe, bounded, panic-safe adapter over the MORK kernel rewrite engine
-/// (Phase 10.2a). The reduction compiler (10.2b) drives reduction through this.
+/// (Phase 10.2a). Engine C's relational derivation ([`derive`]) drives the
+/// kernel through this; it also defines the [`kernel_adapter::Budget`] resource
+/// bound shared across the in-MORK paths.
 #[cfg(feature = "reducer")]
 pub mod kernel_adapter;
-
-/// Compile pure equality programs to self-driving MORK exec-records and reduce
-/// in the kernel (Phase 10.2b, top-level subset).
-#[cfg(feature = "reducer")]
-pub mod compile;
 
 /// In-MORK bulk relational derivation (set-at-a-time forward-chaining), e.g.
 /// transitive closure -- the regime where in-MORK execution beats the reference
 /// (T5).
 #[cfg(feature = "reducer")]
 pub mod derive;
+
+/// Engine BC: backward-chaining resolution for the goal-directed proof-search
+/// idiom (depth-bounded SLD over `&self`, clean-room per the WAM/SLG reference).
+#[cfg(feature = "reducer")]
+pub mod resolve;
 
 /// Version of the adapter API.
 pub const ADAPTER_API_VERSION: &str = env!("CARGO_PKG_VERSION");

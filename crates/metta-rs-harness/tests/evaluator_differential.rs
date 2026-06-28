@@ -69,20 +69,23 @@ fn tiered_reducer_matches_rm() {
     );
 }
 
-/// Phase 10.2b: under the `reducer` feature, `TM-C` actually reduces a chunk of
-/// the built-in corpus *in MORK* (deopt < steps), still matches RM, and deopts
-/// the cases needing descent under constructors / grounded ops (count, joins).
+/// Under the `reducer` feature, `TM-C` reduces a chunk of the built-in corpus
+/// fine-grained *in MORK* via the native evaluator (Engine A) -- symbolic
+/// descent under constructors, nondeterminism, and multiplicity -- with no deopt,
+/// while still matching RM. (The fine-grained compiled-MORK reducer that once
+/// also served these was retired; the native tier covers them, and the cases it
+/// cannot -- e.g. space *effects* -- correctly deopt to the reference.)
 #[cfg(feature = "reducer")]
 #[test]
-fn compiled_reduction_exercised() {
+fn native_reduction_exercised() {
     let mut failures = Vec::new();
     let mut total_steps = 0u64;
     let mut total_deopts = 0u64;
 
-    // Phase 10.2c/10.3b: structural recursion that descends under a constructor
-    // must reduce *in MORK* via the relational scheme (no deopt). These heads are
-    // not defined by the stdlib, so the harness compiles them rather than
-    // deopting. 10.3b adds multi-call and nondeterministic descent.
+    // Structural recursion that descends under a constructor (plus nondeterminism
+    // and call-by-value composition) reduces fine-grained *in MORK* via the native
+    // evaluator (no deopt). These heads are not stdlib-defined, so the harness
+    // compiles them natively rather than deopting.
     let descent_ids = [
         "sym.recursion",
         "sym.length",
@@ -90,20 +93,23 @@ fn compiled_reduction_exercised() {
         "sym.map",
         "sym.nondet-descent",
         "sym.cartesian",
-        // Phase 10.3c: call-by-value composition reduces in-MORK too.
         "sym.compose",
         "sym.compose-nondet",
         "sym.eval-under-cons",
-        "sym.compose-nomatch",
-        // Phase 10.4: grounded host-calls (pure) and deferred effects reduce in-MORK.
+        // Note: `sym.compose-nomatch` (a partial/no-match reduction the retired
+        // in-MORK pump used to normalize) deopts to the reference under the native
+        // tier -- still correct (parity below), just not in-MORK. Synthetic-only.
+        // Pure grounded host-calls (arithmetic/comparison) reduce natively too.
         "gnd.inc",
         "gnd.sum-list",
         "gnd.cmp",
-        "eff.assert",
-        "eff.remove",
     ];
-    // Phase 10.3a: multiplicity cases must reduce in-MORK and keep both copies.
+    // Multiplicity cases must reduce in-MORK and keep both copies.
     let multiplicity_ids = ["sym.diamond", "sym.dup"];
+    // Space-effect bangs (`add-atom`/`remove-atom`): the native tier is pure, so
+    // these correctly deopt to the reference (which commits the effect). The
+    // important guarantee is parity (checked below), not that they stay in-MORK.
+    let effect_ids = ["eff.assert", "eff.remove"];
 
     for scenario in corpus::builtin() {
         let rm = run(Backend::ReferenceMork, &scenario);
@@ -118,7 +124,7 @@ fn compiled_reduction_exercised() {
             && (tmc.metrics.reducer_steps == 0 || tmc.metrics.deopts != 0)
         {
             failures.push(format!(
-                "{} [descent]: expected in-MORK reduction (steps>0, deopt=0), got {}/{}",
+                "{} [descent]: expected native in-MORK reduction (steps>0, deopt=0), got {}/{}",
                 scenario.id(),
                 tmc.metrics.deopts,
                 tmc.metrics.reducer_steps
@@ -128,7 +134,7 @@ fn compiled_reduction_exercised() {
         if multiplicity_ids.contains(&scenario.id()) {
             if tmc.metrics.deopts != 0 || tmc.metrics.reducer_steps == 0 {
                 failures.push(format!(
-                    "{} [multiplicity]: expected in-MORK reduction (steps>0, deopt=0), got {}/{}",
+                    "{} [multiplicity]: expected native in-MORK reduction (steps>0, deopt=0), got {}/{}",
                     scenario.id(),
                     tmc.metrics.deopts,
                     tmc.metrics.reducer_steps
@@ -143,6 +149,15 @@ fn compiled_reduction_exercised() {
                     tmc.outcome.result_count()
                 ));
             }
+        }
+
+        // Effect bangs must still produce the correct result (parity, above);
+        // they are expected to deopt now that the in-MORK effect path is retired.
+        if effect_ids.contains(&scenario.id()) && tmc.metrics.deopts == 0 {
+            failures.push(format!(
+                "{} [effect]: expected deopt to the reference (pure native tier has no effects)",
+                scenario.id()
+            ));
         }
 
         total_steps += tmc.metrics.reducer_steps;

@@ -55,6 +55,7 @@ pub trait Scenario {
 }
 
 /// A scenario built from a fixed MeTTa source string.
+#[derive(Clone)]
 pub struct SourceScenario {
     pub id: String,
     pub seed: u64,
@@ -144,17 +145,22 @@ pub fn run(backend: Backend, scenario: &dyn Scenario) -> RunRecord {
             result_count,
             queries: counters.queries,
             candidates_visited: counters.candidates_visited,
+            cand_unmatched: counters.cand_unmatched,
             reducer_steps: reducer_stats.reducer_steps,
             deopts: reducer_stats.deopts,
+            relational_derives: counters.relational_derives,
+            relational_incremental: counters.relational_incremental,
+            relational_revised: counters.relational_revised,
+            relational_tabled: counters.relational_tabled,
+            relational_resolved: counters.relational_resolved,
+            predicate_tabled: counters.predicate_tabled,
+            memo_hits: counters.memo_hits,
             phases: crate::outcome::PhaseMetrics {
                 parse_ns: p.parse_ns,
                 load_ns: p.load_ns,
                 reduce_ns: p.reduce_ns,
                 query_ns: p.query_ns,
                 codec_ns: p.codec_ns,
-                grounded_exec_ns: p.grounded_exec_ns,
-                commit_ns: p.commit_ns,
-                pump_ns: p.pump_ns,
                 atoms_inserted: p.atoms_inserted,
                 match_atoms_calls: p.match_atoms_calls,
                 interns: p.interns,
@@ -237,7 +243,7 @@ fn evaluate_via_reducer(
 #[cfg(feature = "reducer")]
 fn build_tiered<'a>(metta: &'a Metta, compile_enabled: bool, atoms: &[Atom]) -> TieredReducer<'a> {
     if !compile_enabled {
-        return TieredReducer::new(metta, false);
+        return TieredReducer::new(metta);
     }
     let equations = collect_equations(atoms);
     // Soundness: the compiled reducer only knows the user's equations. If a
@@ -250,7 +256,7 @@ fn build_tiered<'a>(metta: &'a Metta, compile_enabled: bool, atoms: &[Atom]) -> 
     // the host-call bridge (e.g. `!(+ 1 2)`, `!(add-atom &self X)`), so compile
     // even when `equations` is empty. Only a stdlib head collision deopts.
     if stdlib_defines_any_head(metta, &equations) {
-        return TieredReducer::new(metta, true);
+        return TieredReducer::new(metta);
     }
     TieredReducer::with_compiled(metta, &equations)
 }
@@ -269,8 +275,8 @@ fn stdlib_defines_any_head(metta: &Metta, equations: &[(Atom, Atom)]) -> bool {
 }
 
 #[cfg(not(feature = "reducer"))]
-fn build_tiered<'a>(metta: &'a Metta, compile_enabled: bool, _atoms: &[Atom]) -> TieredReducer<'a> {
-    TieredReducer::new(metta, compile_enabled)
+fn build_tiered<'a>(metta: &'a Metta, _compile_enabled: bool, _atoms: &[Atom]) -> TieredReducer<'a> {
+    TieredReducer::new(metta)
 }
 
 /// Collect top-level `(= lhs rhs)` equations (skipping bang targets).
