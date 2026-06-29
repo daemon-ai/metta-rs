@@ -57,6 +57,18 @@ impl MorkSpace {
         Rc::clone(&self.store)
     }
 
+    /// Snapshot the backing store's entire trie to PathMap `.paths` binary data
+    /// (a fast on-disk format for grounded-free stores; see
+    /// [`MorkStore::save_paths`] for the grounded-atom limitation).
+    pub fn save_paths<W: std::io::Write>(&self, target: &mut W) -> crate::Result<()> {
+        self.store.borrow().save_paths(target)
+    }
+
+    /// Restore a `.paths` snapshot into the backing store ([`MorkStore::load_paths`]).
+    pub fn load_paths<R: std::io::Read>(&self, source: R) -> crate::Result<()> {
+        self.store.borrow_mut().load_paths(source)
+    }
+
     /// Reference conjunctive-query path: Hyperon's `complex_query` fold in the
     /// original factor order (no selectivity planner). This is the differential
     /// oracle for [`Self::native_join`] and the "RM-unordered" benchmark config,

@@ -14,6 +14,7 @@
 //!
 //!   cargo run --release -p metta-rs-harness --features reducer --bin speedup -- --emit-md /tmp/speedup.md
 
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
@@ -139,6 +140,14 @@ struct Args {
     /// Only measure real-world programs whose id contains this substring.
     #[arg(long)]
     filter: Option<String>,
+    /// Benchmark a single external `.metta` FILE (RG vs TM-C, parity-gated) and
+    /// exit, instead of running the built-in suites. Prints one row.
+    #[arg(long, value_name = "FILE")]
+    file: Option<PathBuf>,
+    /// `(import! ...)` working directory for `--file` (defaults to the file's
+    /// parent directory).
+    #[arg(long, value_name = "DIR")]
+    workdir: Option<PathBuf>,
     /// Print RG-vs-TM-C divergence details (for diagnosing wrong answers).
     #[arg(long, default_value_t = false)]
     show_diverge: bool,
@@ -298,9 +307,52 @@ fn md_table(rows: &[Row]) -> String {
     out
 }
 
+/// Benchmark a single external `.metta` file (RG vs TM-C), print one row, and
+/// fail the process if the results diverge. Reuses the same `measure()` +
+/// parity check as the built-in suites.
+fn bench_file(file: &Path, workdir: Option<&Path>, args: &Args, timeout: Duration) -> ExitCode {
+    let source = match std::fs::read_to_string(file) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("error reading {}: {err}", file.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let wd = workdir
+        .map(Path::to_path_buf)
+        .or_else(|| file.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf));
+    let label = file.display().to_string();
+    let mut scn = SourceScenario::new(label.clone(), source);
+    if let Some(dir) = wd {
+        scn = scn.with_working_dir(dir);
+    }
+    let row = measure(&label, &scn, args.repeats, timeout, args.show_diverge);
+    println!();
+    print!("{}", md_table(std::slice::from_ref(&row)));
+    if let Some(path) = &args.emit_md {
+        let _ = std::fs::write(path, md_table(std::slice::from_ref(&row)));
+    }
+    // Methodology note (so the number is interpretable).
+    eprintln!(
+        "(median of {} cold runs; RG = Hyperon reference / GroundingSpace, \
+         TM-C = metta-rs tiered / MorkSpace; speedup only when results agree)",
+        args.repeats
+    );
+    if row.tmc_us.is_some() && row.rg_us.is_some() && !row.parity {
+        eprintln!("RG vs TM-C diverged on {label}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args = Args::parse();
     let timeout = Duration::from_secs(args.timeout_secs.max(1));
+
+    // Single-file mode: benchmark an arbitrary user program vs the reference.
+    if let Some(file) = args.file.clone() {
+        return bench_file(&file, args.workdir.clone().as_deref(), &args, timeout);
+    }
 
     // Algorithmic micro-benchmarks (synthetic taxonomy).
     let mut algo: Vec<Row> = Vec::new();

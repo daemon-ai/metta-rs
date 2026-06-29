@@ -1,7 +1,9 @@
 [workspace]
 members = [
     "crates/metta-rs",
+    "crates/metta-rs-runner",
     "crates/metta-rs-harness",
+    "crates/metta-cli",
 ]
 exclude = [
     "vendor/PathMap",
@@ -19,6 +21,7 @@ repository = "https://github.com/trueagi-io/metta-rs"
 
 [workspace.dependencies]
 metta-rs = { path = "crates/metta-rs" }
+metta-rs-runner = { path = "crates/metta-rs-runner" }
 
 # Editable upstreams live under vendor/ as git submodules. They are intentionally
 # path dependencies rather than flake inputs because later integration work

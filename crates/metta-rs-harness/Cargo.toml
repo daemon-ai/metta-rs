@@ -12,15 +12,23 @@ repository.workspace = true
 jemalloc = ["dep:tikv-jemallocator"]
 # Enables the compiled (TM-C) in-MORK reduction path (Phase 10.2b). Off by
 # default so the base workspace build stays light (no kernel/jemalloc).
-reducer = ["metta-rs/reducer"]
+reducer = ["metta-rs/reducer", "metta-rs-runner/reducer"]
 # Phase 11 allocation profiling via the `dhat` crate (no system dependency).
 # Installs dhat as the global allocator; mutually exclusive with `reducer`
 # (which pulls PathMap's jemalloc global allocator) and with the counting
 # allocator. Run allocation profiles on the reference backends without `reducer`.
 dhat = ["dep:dhat"]
+# Installs the byte-counting global allocator for the `bench_runner` memory
+# matrix (bytes/atom). Opt-in (not default) because a global allocator must be
+# unique per binary: a default-on counting allocator would conflict with
+# PathMap's jemalloc once any workspace member enables `reducer` (feature
+# unification), breaking `cargo build --workspace`. Mutually exclusive with
+# `reducer`/`dhat`. Run the memory bench with `--features count-alloc`.
+count-alloc = []
 
 [dependencies]
 metta-rs.workspace = true
+metta-rs-runner.workspace = true
 hyperon = { workspace = true }
 hyperon-atom = { workspace = true }
 hyperon-space = { workspace = true }

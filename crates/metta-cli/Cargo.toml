@@ -1,0 +1,23 @@
+[package]
+name = "metta-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "metta"
+path = "src/main.rs"
+
+[features]
+# The accelerated tiered path is on by default (the point of the CLI). Building
+# with `--no-default-features` falls back to a reference-only `metta` (no MORK
+# kernel pulled).
+default = ["reducer"]
+reducer = ["metta-rs-runner/reducer"]
+
+[dependencies]
+metta-rs-runner.workspace = true
+clap = { workspace = true }
+rustyline = "13"

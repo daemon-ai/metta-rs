@@ -10,8 +10,10 @@ use std::collections::BTreeMap;
 use std::env;
 use std::panic::{self, AssertUnwindSafe};
 use std::process::{Command, ExitCode};
+use std::time::Instant;
 
 use clap::Parser;
+use metta_rs::MorkSpace;
 use metta_rs_harness::report::{fit_scaling_exponent, percentile};
 use metta_rs_harness::spacebench::{
     encoded_path_bytes, join_chain_grounding, join_chain_mork, join_chain_query, loaded_space,
@@ -30,6 +32,13 @@ struct Args {
     /// Drop sizes above this cap (guard for the opt-in 10^7 run).
     #[arg(long, default_value_t = 1_000_000)]
     max_size: u64,
+    /// The reference (`GroundingSpace`) is built/measured only at sizes <= this.
+    /// Above it the matrices are **MORK-only** (`MorkStore`/`MorkSpace`): this is
+    /// MORK/PathMap scaling validation, NOT a reference comparison -- the
+    /// reference OOMs/dies well before the large band, so it is excluded (not
+    /// merely panic-caught). Raise alongside `--max-size` for a larger RG band.
+    #[arg(long, default_value_t = 1_000_000)]
+    reference_max_size: u64,
     /// Measure each memory cell in its own subprocess for clean peak RSS.
     #[arg(long, default_value_t = false)]
     isolate: bool,
@@ -132,29 +141,39 @@ fn main() -> ExitCode {
     let exe = env::current_exe().expect("current exe");
 
     // --- Memory matrix: bytes/atom across shapes (+ isolated RSS) ---
-    println!("== memory matrix (bytes/atom; isolate={}) ==", args.isolate);
+    // Above `--reference-max-size` the reference (RG) is NOT built (it OOMs at
+    // scale); those rows are MORK-only (RG cells show `-`).
+    let ref_max = args.reference_max_size;
+    println!(
+        "== memory matrix (bytes/atom; isolate={}; RG band <= {}) ==",
+        args.isolate, ref_max
+    );
     println!(
         "{:<16} {:>9} {:>8} {:>8} {:>7} {:>12}",
         "shape", "n", "RG b/a", "RM b/a", "RG/RM", "RM rss_kb"
     );
     for shape in Shape::all() {
         for &n in &sizes {
-            let rg = measure_cell(&exe, args.isolate, Backend::ReferenceGrounding, shape, n);
             let rm = measure_cell(&exe, args.isolate, Backend::ReferenceMork, shape, n);
-            let ratio = if rm.bytes_per_atom > 0.0 {
-                rg.bytes_per_atom / rm.bytes_per_atom
+            let rm_rss = rm.peak_rss_kb.map(|k| k.to_string()).unwrap_or_else(|| "-".into());
+            if n <= ref_max {
+                let rg = measure_cell(&exe, args.isolate, Backend::ReferenceGrounding, shape, n);
+                let ratio = if rm.bytes_per_atom > 0.0 {
+                    rg.bytes_per_atom / rm.bytes_per_atom
+                } else {
+                    0.0
+                };
+                println!(
+                    "{:<16} {:>9} {:>8.1} {:>8.1} {:>6.2}x {:>12}",
+                    shape.id(), n, rg.bytes_per_atom, rm.bytes_per_atom, ratio, rm_rss,
+                );
             } else {
-                0.0
-            };
-            println!(
-                "{:<16} {:>9} {:>8.1} {:>8.1} {:>6.2}x {:>12}",
-                shape.id(),
-                n,
-                rg.bytes_per_atom,
-                rm.bytes_per_atom,
-                ratio,
-                rm.peak_rss_kb.map(|k| k.to_string()).unwrap_or_else(|| "-".into()),
-            );
+                // MORK-only band: no RG (excluded), so no ratio.
+                println!(
+                    "{:<16} {:>9} {:>8} {:>8.1} {:>7} {:>12}",
+                    shape.id(), n, "-", rm.bytes_per_atom, "MORK-only", rm_rss,
+                );
+            }
         }
     }
 
@@ -182,6 +201,9 @@ fn main() -> ExitCode {
         run_match_bench(&sizes, args.match_repeats);
     }
 
+    // --- MORK-only .paths snapshot round-trip at scale (save -> load -> query) ---
+    run_paths_bench(&sizes);
+
     // --- Join microbench: RG vs RM-native vs RM-unordered ---
     if args.join_bench {
         let degrees: Vec<usize> = args
@@ -207,6 +229,11 @@ fn main() -> ExitCode {
     let mut series: BTreeMap<(String, String), Vec<(f64, f64)>> = BTreeMap::new();
     for &n in &sizes {
         for backend in backends {
+            // MORK-only above the reference band: never build a GroundingSpace at
+            // scale (it OOMs); MorkSpace (RM) carries the large band alone.
+            if backend == Backend::ReferenceGrounding && n > ref_max {
+                continue;
+            }
             let space = loaded_space(backend, n);
             for pattern in Pattern::all() {
                 let Some((times, results, candidates)) = sample(&space, pattern, args.repeats) else {
@@ -263,6 +290,49 @@ fn main() -> ExitCode {
             println!("  {f}");
         }
         ExitCode::FAILURE
+    }
+}
+
+/// MORK-only on-disk persistence at scale: snapshot a `MorkSpace` of `n`
+/// grounded-free facts to PathMap `.paths` bytes, restore into a fresh space, and
+/// confirm a query still resolves -- the flybase-style save/restore/query
+/// workflow, giving metta-rs its own at-scale evidence (no `GroundingSpace`
+/// involved, by construction).
+fn run_paths_bench(sizes: &[u64]) {
+    println!("\n== MORK .paths snapshot round-trip (MorkSpace only) ==");
+    println!(
+        "{:<10} {:>12} {:>10} {:>10} {:>10}",
+        "n", "snapshot_kb", "save_ms", "load_ms", "query_us"
+    );
+    for &n in sizes {
+        let src = mork_loaded(n);
+        let mut buf: Vec<u8> = Vec::new();
+        let t0 = Instant::now();
+        if let Err(err) = src.save_paths(&mut buf) {
+            println!("{n:<10} save error: {err}");
+            continue;
+        }
+        let save_ms = t0.elapsed().as_millis();
+
+        let dst = MorkSpace::standalone();
+        let t1 = Instant::now();
+        if let Err(err) = dst.load_paths(&buf[..]) {
+            println!("{n:<10} load error: {err}");
+            continue;
+        }
+        let load_ms = t1.elapsed().as_millis();
+
+        // Confirm the restored space answers a query (load was not lossy).
+        let (q_us, results) = time_mork_match(&dst, Pattern::AnchoredOneVar, MatchMode::Native);
+        assert_eq!(results, 1, "n={n}: restored space query must return 1");
+        println!(
+            "{:<10} {:>12} {:>10} {:>10} {:>10}",
+            n,
+            buf.len() / 1024,
+            save_ms,
+            load_ms,
+            q_us
+        );
     }
 }
 

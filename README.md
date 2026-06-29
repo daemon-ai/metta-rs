@@ -2,176 +2,254 @@
 
 A native, [MORK](https://github.com/trueagi-io/MORK)-backed [MeTTa](https://metta-lang.dev/) evaluator in Rust, built for **exact behavioral parity with [Hyperon](https://github.com/trueagi-io/hyperon-experimental)** and measurable speed.
 
-Reduction runs through a **tiered reducer**: a native evaluator accelerates a growing supported subset of MeTTa, and anything outside that subset *deopts* to the reference Hyperon interpreter. Deopt is the correctness mechanism, so results are never wrong (every result is differential-tested against Hyperon), and on the supported subset reduction is often dramatically faster.
+Reduction runs through a **tiered reducer**: a native evaluator and a set of in-MORK engines accelerate a growing supported subset of MeTTa, and anything outside that subset *deopts* to the reference Hyperon interpreter. Deopt is the correctness mechanism — every result is differentially tested against Hyperon, so results are never wrong — and on the supported subset reduction is often dramatically faster.
 
-## Architecture
+## Install
+
+The toolchain and vendored upstreams (Hyperon, MORK, PathMap) are pinned via Nix:
+
+```bash
+nix develop                 # drops you into a shell with the right Rust toolchain
+cargo build --workspace     # builds the library, CLI, and harness
+```
+
+The accelerated path needs the `reducer` feature (it pulls the MORK kernel); the CLI turns it on by default.
+
+## Quick start
+
+### Run a program (CLI)
+
+```bash
+# Accelerated (MorkSpace + tiered reducer):
+cargo run -p metta-cli -- examples/hello.metta
+
+# The same program through the unmodified Hyperon reference, for A/B checking:
+cargo run -p metta-cli -- --reference examples/hello.metta
+```
+
+Both print one bracketed result group per `!`-bang:
 
 ```
-reduce(bang) -> Engine C relational router (forward materialize) -> native evaluator -> reference interpreter
-                                                                      (fine-grained)      (always correct)
-                                                                                          + accelerated grounded ops
-                                                                                            (Engine BC + tabling, any context)
+[5]
+[done]
+[bob]
 ```
 
-Fine-grained reduction is the native evaluator (Engine A); set-at-a-time relational derivation is the in-MORK kernel (Engine C). Per-predicate accelerations are also exposed to the reference interpreter as **accelerated grounded operations** (`§14.19`): a recognized predicate is registered so the interpreter calls the fast engine for `(PRED ..)` *wherever it appears* -- bare, `assertEqual`-wrapped, or nested -- making acceleration compositional rather than whole-bang-only. There are two op kinds: a specialized `BackwardOp` (Engine BC, §14.18) and a general `TabledOp` (predicate tabling, §14.20) that memoizes a recursive read-only proof-search predicate while delegating its clause bodies to the reference interpreter. There is no fine-grained per-redex kernel reducer: an earlier compiled-MORK pump that tried this was retired (zero corpus wins, and a structural mismatch -- the kernel is set-at-a-time; see `references/MORK-MeTTa-Integration.md` §14.17), so a deopting bang goes straight to the reference with no wasted in-kernel churn.
+### Interactive REPL
 
-- **Native evaluator** (`crates/metta-rs/src/eval.rs`): `Rc`-shared terms (O(1) bind/substitute), normal-form memoization, and head-indexed rule dispatch. The deterministic core is iterative (stack-safe for deep recursion). It covers deterministic recursion, grounded arithmetic + lazy `if`, and nondeterministic multiset reduction (`superpose`/`collapse`) on a strict soundness boundary: it only runs the program's own `=` rules, executes grounded ops via their real implementation, and special-cases a few *guarded* reserved forms. Everything else deopts.
-- **`MorkSpace`**: a PathMap-backed `Space` with native byte-level matching and selectivity-ordered relational joins, validated against Hyperon's `match_atoms`/`complex_query`.
-- **In-MORK relational engine** (`crates/metta-rs/src/derive.rs`): a semi-naive, set-at-a-time forward-chaining fixpoint. A deopt-gated auto-router answers clean forward-chaining programs driven by a *fixpoint driver* -- recognized **structurally** (a self-recursive `(= (DRIVER $p) (if CHECK Empty (DRIVER $p)))` saturation loop, any name, not the literal `rule-engine`) over rules of the form `(match &self BODY (if (not_exist HEAD) (add-atom &self HEAD) Empty))` -- by materializing their closure in-MORK; the reference then confirms the result over the saturated space, so the answer matches the oracle by construction. Order-dependent / non-monotone variants are rejected and deopt.
-- **Backward-chaining tabled resolution -- Engine BC** (`crates/metta-rs/src/resolve.rs`): the goal-directed proof-search idiom `(bc depth goal)` -- `match &self` clause selection (single or conjunctive `(, p1 p2 ..)` premises), `let*` premise recursion, proof-term assembly -- is answered by depth-bounded SLD resolution with clause standardize-apart and SLG-style variant answer tabling (a clean-room reimplementation of the SWI/WAM algorithms; see `references/Backward-Chaining-Algorithms-SWI-PeTTa.md`). The reference re-derives shared sub-goals exponentially in depth, so this turns the chaining proof-search regime from a deopt (~1x) into a large win (`dtl-synthesize` ~185-540x at depth 3, completing depths where the reference times out), at exact differential parity. Grounded probability/truth combinators in `let*` bindings (e.g. `(* $pa $pg)`) are reduced via the reference, so **probabilistic backward chaining** routes too (`prob_chaining` ~44x). Engine BC is exposed as a **tabled grounded operation** (the unified accelerated-grounded-operation layer, §14.19), so it accelerates the backward predicate even when the call is `assertEqual`-wrapped or nested -- `proof_tree` ~4.9x, `dtl/curried` ~5.6x, `dtl/synthesize` ~9.3x, all at exact parity. Shapes outside the fragment (forward/echo, `if`/`case`) deopt at parity. See `references/MORK-MeTTa-Integration.md` §14.18-14.19.
-- **General predicate tabling -- `TabledOp`** (`crates/metta-rs-harness/src/accel_tabling.rs`): proof-search predicates *outside* Engine BC's fragment (`if`/`case`/`superpose`/higher-order control) are tabled the SWI way -- a memoizing grounded op that **delegates clause bodies to the reference interpreter** (so the control fragment is handled faithfully, not reimplemented) while memoizing each call and rewriting nested self/mutual calls to re-hit the memo. The recognizer tables only recursive, read-only, **branching** (>= 2 recursive calls -- overlapping subproblems), **non-accumulating** predicates -- excluding linear recursion (no sharing; would overflow the re-entrant interpreter) and structural-growth recursion (unsound under non-ground tabling). This turns the reference's exponential re-derivation polynomial: `subtyping` ~4.3x, `inference_control` ~2.2x, `backward_via_forward` ~1.5x, at exact parity; non-tabled shapes (e.g. `lambda_abstraction`'s accumulating `bc`) decline and deopt at parity. See `references/MORK-MeTTa-Integration.md` §14.20.
+```bash
+cargo run -p metta-cli            # `metta>` prompt; multi-line forms; Ctrl-D to exit
+```
+
+### As a library
+
+Add the runner crate and drive a program end-to-end:
+
+```toml
+[dependencies]
+metta-rs-runner = { path = "crates/metta-rs-runner", features = ["reducer"] }
+```
+
+```rust
+use metta_rs_runner::MettaRunner;
+
+let runner = MettaRunner::tiered(None);        // accelerated; ::reference(None) for the oracle
+let run = runner.run_source("(= (f $x) (* $x $x))\n!(f 7)\n");
+assert!(run.error.is_none());
+println!("{:?}", run.groups);                  // [[49]]
+
+// or run a file (its parent is the import! search dir):
+let run = runner.run_file(std::path::Path::new("examples/hello.metta")).unwrap();
+```
+
+`MettaRunner` holds its `Metta`, so definitions and committed effects accumulate across `run_source` calls (REPL semantics). The lower-level `TieredReducer` and the `run_program`/`build_metta` primitives are also public for embedders that drive their own `Metta`.
+
+### Persist the atomspace
+
+The `&self` atomspace can be saved to disk and reloaded (a portable, human-readable s-expr snapshot, grounded-atom-safe):
+
+```bash
+metta --save kb.metta program.metta      # dump &self after running program.metta
+metta --load kb.metta query.metta        # reload &self before running query.metta
+```
+
+In the REPL: `:save <path>` / `:load <path>`. As a library, `MettaRunner::save_space(path)` / `load_space(path)` write/read this s-expr format directly.
+
+**Fast binary `.paths` snapshot.** For large *grounded-free* spaces (relational KBs of symbols/expressions, no numbers/strings/`State`) the raw PathMap-trie snapshot is much faster and smaller than s-expr. The CLI exposes it via `--save-paths`/`--load-paths`, which **prefer the binary format and automatically fall back to s-expr** when the space has grounded atoms or `--reference` is used (the file is self-describing, so `--load-paths` auto-detects which it was):
+
+```bash
+metta --save-paths kb.snap program.metta     # binary if grounded-free, else s-expr
+metta --load-paths kb.snap query.metta        # auto-detects the format
+```
+
+(REPL: `:save-paths`/`:load-paths`; library: `MettaRunner::save_snapshot`/`load_snapshot`, returning the `SnapshotFormat` used.) The lowest level is `MorkSpace::save_paths`/`load_paths` (and `MorkStore::save_paths`/`load_paths`), which take a byte stream and write the raw `.paths` trie directly — the format the at-scale round-trip below uses; it errors (does not corrupt) if the space contains grounded atoms:
+
+```rust
+use metta_rs::MorkSpace;
+let space = MorkSpace::standalone();
+// ... add grounded-free facts (symbols / expressions only) ...
+space.save_paths(&mut std::fs::File::create("kb.paths")?)?;   // &mut impl Write
+let restored = MorkSpace::standalone();
+restored.load_paths(std::fs::File::open("kb.paths")?)?;        // impl Read
+```
+
+### Benchmark a program against the reference
+
+```bash
+cargo run --release -p metta-rs-harness --features reducer --bin speedup -- \
+  --file path/to/program.metta
+```
+
+This times RG (Hyperon reference) vs TM-C (this implementation), **parity-gated** (a speedup is only reported when the results agree), and prints one row.
 
 ## Performance
 
-Measured with the `speedup` benchmark (median of 3 runs). **RG** = the Hyperon reference interpreter on a `GroundingSpace`; **TM-C** = this implementation (tiered reducer on a `MorkSpace`). Absolute milliseconds are machine-dependent; the ratios are the point. The benchmark checks RG-vs-TM-C result parity per program, so a speedup is never reported for a divergent result.
+Measured with the `speedup` benchmark (median of 3 runs). **RG** = the Hyperon reference interpreter on a `GroundingSpace`; **TM-C** = this implementation (tiered reducer on a `MorkSpace`). Absolute milliseconds are machine-dependent; the ratios are the point. Parity is checked per program, so a speedup is never reported for a divergent result.
 
-### Algorithmic micro-benchmarks
-
-Where the native evaluator applies, it turns the reference interpreter's `O(depth^2)` fine-grained recursion into `O(depth)`, so the speedup grows with problem size:
+**Algorithmic recursion** — where the native evaluator applies, it turns the reference's `O(depth^2)` fine-grained recursion into `O(depth)`, so the win grows with size:
 
 | workload | RG (ms) | TM-C (ms) | speedup |
 | --- | ---: | ---: | ---: |
 | `arith` n=64 | 61.6 | 7.5 | 8.3x |
 | `arith` n=256 | 628.5 | 11.0 | 57.4x |
 | `arith` n=1024 | 9066.5 | 16.9 | **537.5x** |
-| `recursion` n=32 | 15.6 | 7.2 | 2.2x |
 
-(`arith` is a grounded countdown `(if (== $n 0) done (down (- $n 1)))` -- the workload class the native evaluator targets; `recursion` is structural Peano recursion, where the fixed per-run overhead dominates at these small sizes.)
+**Relational / NAL reasoning (in-MORK Engine C)** — set-at-a-time forward chaining wins increasingly with scale on transitive closure / inheritance deduction (the reference forward-chains per match over an `O(n^2)` closure, and times out where TM-C stays fast):
 
-### Relational (Engine C): scaled transitive closure
-
-The corpus's relational programs are too small to show it, but the in-MORK relational engine (set-at-a-time forward chaining) wins increasingly with scale on transitive closure, where the reference forward-chains per match over an `O(n^2)` closure (`speedup --fc`):
-
-| n edges | RG (ms) | TM-C (ms) | speedup |
+| n | transitive closure | NAL deduction closure | demand-driven `(unique (reach))` |
 | ---: | ---: | ---: | ---: |
-| 4 | 134.9 | 48.7 | 2.8x |
-| 8 | 1304.2 | 121.8 | 10.7x |
-| 16 | 18368.5 | 417.6 | **44.0x** |
-| 32 | timeout (>30s) | 1840.9 | - |
+| small | 2.8x | 3.2x | 5.4x |
+| mid | 10.7x | 12.4x | 14.1x |
+| large | **44.0x** (RG timeout beyond) | RG timeout | **43.3x** |
 
-The *demand-driven* recursive idiom (`(unique (reach k0))` over a path-dense graph), where the reference is **exponential** (it re-derives once per path), is auto-routed too, via a general **tabling** engine (memoized backward chaining): `(unique (reach src))` is answered by the in-MORK closure (the distinct set), no exponential reference run (`speedup --dd`):
+**In-loop truth revision** (NAL/PLN evidence pooling with NARS-style stamps) scales to **~1776x** at multi-way disjoint fan-in. **Cross-bang memoization** (invalidation-aware, per-relation epochs) keeps a repeated query flat while the reference recomputes: up to **~2958x**.
 
-| n | RG (ms) | TM-C (ms) | speedup |
-| ---: | ---: | ---: | ---: |
-| 8 | 401.7 | 74.7 | 5.4x |
-| 10 | 1177.4 | 83.5 | 14.1x |
-| 12 | 4113.1 | 95.0 | **43.3x** |
+**Real-world corpus** (`corpus/realworld/`, third-party programs, each differentially gated RG vs TM-C). Genuine native wins are deep numeric/symbolic recursion (`collatz.peano` ~8.2x); match-heavy programs that deopt still win via `MorkSpace`'s native matcher (`game_of_clue` ~7.1x); the slowest deep-numeric deopts sit at the documented ~0.8x match-dispatch parity floor. Proof-search programs are accelerated by the backward-chaining (Engine BC) and general predicate-tabling engines (`dtl/synthesize` ~9–540x, `subtyping` ~4.3x, `inference_control` ~2.2x).
 
-Beyond n≈13 the reference can't even represent the collapsed exponential multiset (it returns empty / panics on `TK_MAX_EXPRESSION_SIZE`) while the routed path stays flat; the raw-kernel asymptotic magnitude is 1,000-33,000x (`closure_spike`). Only the `unique`-wrapped (set) form is routed; bare `(reach src)` keeps multiset semantics and deopts. This is the shape query-driven reasoning (e.g. `PLN.Query`) uses.
+Reproduce the full set:
 
-Reachability is now just one case: the tabling recognizer handles **any linear-recursive relational predicate** (conjunctive bodies, mutual recursion, n-ary predicates) — `(unique (PRED ground..))` is memoized to its distinct answer set while the reference recomputes per path (`speedup --tab`):
-
-| n | conj | mutual | n-ary |
-| ---: | ---: | ---: | ---: |
-| 8 | 9.3x | 6.7x | 7.4x |
-| 10 | 22.2x | 15.3x | 22.5x |
-| 12 | **61.5x** | **83.9x** | **62.7x** |
-
-### Incremental maintenance (Engine C)
-
-Real reasoning is iterative -- assert facts, derive, assert more, re-derive (the PLN/DAS loop). The reference re-derives the whole growing closure every round; the router caches the prior closure (keyed by rule-set, with the base facts as the dependency set) and maintains it **incrementally**, deriving only the added fact's consequences (`speedup --incr`, base n=10, scaling rounds):
-
-| rounds | RG (ms) | TM-C (ms) | speedup |
-| ---: | ---: | ---: | ---: |
-| 0 | 3423.2 | 74.4 | **46.0x** |
-| 4 | 8314.5 | 438.8 | 18.9x |
-| 8 | 19780.2 | 1136.4 | 17.4x |
-| 16 | 75211.5 | 3477.4 | **21.6x** |
-
-RG grows super-linearly (`O(rounds x closure)`) while TM-C grows ~linearly (round-0 from-scratch + per-round delta), so the gap widens. The cache's dedup-guarded commit also fixed a latent re-commit duplication on iterative re-runs (`MorkSpace` is a multiset). In-loop truth revision (below) is the propagating-truth follow-on; retraction (non-monotonic removals) is ruled out for this monotonic-accumulate idiom and falls back to a from-scratch recompute.
-
-### NAL reasoning (Engine C)
-
-NAL/PLN are the target reasoning workloads. Single-step inference (`|-`/`|~` over the vendored `lib_nal`/`lib_pln`) is irreducibly nondeterministic and deopts to the reference at parity. But real NAL reasoning is forward chaining -- a knowledge base closed under the inference rules -- which is a relational materialization and routes straight to Engine C. The scaled inheritance-deduction closure (`<a-->b>,<b-->c> |- <a-->c>`, `speedup --nal`) shows the win growing with KB size, exactly like transitive closure:
-
-| n | RG (ms) | TM-C (ms) | speedup |
-| ---: | ---: | ---: | ---: |
-| 4 | 925.5 | 289.6 | 3.2x |
-| 8 | 9955.6 | 803.8 | **12.4x** |
-| 16 | timeout (>30s) | 3483.4 | - |
-| 32 | timeout (>30s) | 13090.6 | - |
-
-This is NAL accelerated by accelerating MeTTa (the generic relational engine), not by special-casing NAL.
-
-The closure is also **truth-carrying**: a *valued* variant of the engine derives each belief's `(stv f c)` truth through the deduction (via `Truth_Deduction`) and answers by best-confidence. The same auto-router materializes the belief closure (structural join + per-derivation truth), so truth-faithful NAL reasoning gets the same acceleration (`speedup --nal-tv`):
-
-| n | RG (ms) | TM-C (ms) | speedup |
-| ---: | ---: | ---: | ---: |
-| 4 | 1772.2 | 136.4 | **13.0x** |
-| 8 | timeout (>30s) | 274.0 | - |
-| 16 | timeout (>30s) | 233.2 | - |
-| 32 | timeout (>30s) | 568.6 | - |
-
-The same valued engine accelerates PLN (the `DeductionRevision` diamond via `lib_pln`'s `Truth__Deduction`). A statement reached by several paths keeps one belief per path and the query selects best-confidence (the upstream `PLN.Query` model).
-
-### In-loop truth revision (Engine C)
-
-Best-confidence discards evidence. The faithful NAL/PLN operation is **revision**: a statement reached by several derivations *pools* their evidence (`Truth_Revision`) into one higher-confidence belief, and that revised belief feeds the deeper deductions -- in-loop propagation (the truth-maintaining inference loop `PLN.Query`/DAS run). Revision uses NARS-style **evidential stamps**: each belief carries the base edges it used, and only *independent* (disjoint-stamp) derivations are pooled -- correlated evidence (shared sub-paths, cycles) is not double-counted. Pooling is a deterministic canonical fold (select highest-confidence disjoint derivations, fold ascending), so on a disjoint graph the routed belief matches the reference's N-way fold byte-for-byte while the engine stays flat (`speedup --rev`, multi-way disjoint fan-in):
-
-| n | RG (ms) | TM-C (ms) | speedup |
-| ---: | ---: | ---: | ---: |
-| 20 | 363.6 | 8.7 | 42.0x |
-| 40 | 1113.8 | 10.0 | 111.8x |
-| 80 | 4269.9 | 9.1 | 470.8x |
-| 160 | 24863.2 | 14.0 | **1775.8x** |
-
-Shared-evidence and cyclic revision have no terminating reference oracle (the reference over-pools or loops), so they are validated by hand-computed unit tests, not the differential gate. **Retraction** is ruled out for the monotonic-accumulate `rule-engine` idiom (it never `remove-atom`s), so retracting stale derivations would diverge from the reference.
-
-### Invalidation-aware runtime (cross-bang memo)
-
-Caching across bangs is only safe if it is invalidated by mutation. `MorkStore` carries a monotonic **mutation epoch** (bumped on every add/remove); the tiered reducer memoizes each bang's result and reuses it when it is **space-independent** (a native result -- native reduction never reads the space, so it is reused even across mutations) or when the **epoch is unchanged** (space-reading results). A side-effecting bang moves the epoch and is never cached, so the memo is perfectly transparent -- every corpus program still matches the reference. Repeating the same heavy bang with no mutation between (`speedup --memo`) shows TM-C stay flat while the reference recomputes each time:
-
-| k (repeats) | memo-native | memo-query |
-| ---: | ---: | ---: |
-| 2 | 434x | 9.7x |
-| 4 | 906x | 24.9x |
-| 8 | **2958x** | **46.9x** |
-
-The epoch is **per relation** (namespace + head), not global: a cached query over relation B survives mutations to an unrelated relation A -- the iterative assert-A/query-B reasoning loop (PLN/DAS). A routed query repeated with unrelated asserts between repeats stays flat under TM-C while RG recomputes each round (`speedup --relmemo`):
-
-| rounds | RG (ms) | TM-C (ms) | speedup |
-| ---: | ---: | ---: | ---: |
-| 4 | 639.8 | 7.8 | 82.5x |
-| 8 | 1217.9 | 8.5 | 144.0x |
-| 16 | 2586.6 | 7.8 | **333.5x** |
-
-This is the foundation (per `references/MORK-MeTTa-Integration.md` §14.2/§14.13/§14.14) for safe incremental view maintenance and retraction/truth-maintenance under a mutable KB; the incremental-maintenance cache (above) takes the same per-relation fast-path (mutations to relations it does not read skip the re-derivation entirely).
-
-### Real-world corpus
-
-The full vendored corpus (`corpus/realworld/`, 47 third-party programs gated through the reference interpreter) is run under both backends and **differentially checked program-by-program** (`realworld_all_matches_reference`). The genuine native wins are deep numeric/symbolic recursion:
-
-| program | RG (ms) | TM-C (ms) | speedup | native |
-| --- | ---: | ---: | ---: | :---: |
-| `collatz.peano` | 92.2 | 11.3 | **8.2x** | yes |
-| `collatz.classical` | 34.6 | 10.6 | 3.3x | yes |
-| `deontic_logic/.../token_emissions` | 12.4 | 6.3 | 2.0x | yes |
-| `deontic_logic/sparql2metta/very_simple_inference_engine` | 12.1 | 6.8 | 1.8x | yes |
-| `deontic_logic/sparql2metta/union` | 13.7 | 8.5 | 1.6x | no (deopt) |
-| `game_of_clue` (deopts, but Engine B match) | 442.6 | 62.2 | **7.1x** | no (deopt) |
-| `SICP_book/chapter_2_1` | 2166.7 | 2733.8 | 0.8x | no (deopt) |
-
-**Honest summary.** Of the 47 programs: **9 are answered entirely by the native path** (geometric-mean speedup 1.80x on those, headlined by the two `collatz` variants); the rest use stdlib/corelib features the native evaluator does not model (`let`/`case`/`match`/`collapse`/set-ops/state, multi-file `import!`) and **deopt to the reference for correctness**. But "deopt" is not "slow": deopting programs run the reference reducer over a `MorkSpace`, so match-heavy ones still win via Engine B (`game_of_clue` 7.1x). Two caveats are stated plainly:
-
-- **Deopt-path match cost (largely fixed).** A deopting program runs on `MorkSpace`, whose `match_atoms` was slower than `GroundingSpace` for the rule-dispatch hot path (`(= (Head args) $x)`, issued per reduction step) -- this, not the tiered machinery, was the source of sub-1x programs (a three-backend probe showed reference-on-MorkSpace ≈ tiered, both ~2-5x reference-on-GroundingSpace). Two fixes to the dynamic-candidate dispatch -- caching the decoded dynamic class unconditionally (with cheap per-query variable freshening) and **two-level head-indexing** it so a dispatch probes one bucket instead of scanning every rule -- lifted the worst cases (`SICP_2_1` 0.3x->0.8x, `logic.puzzle` 0.5x->1.0x, `functors.query` 0.2x->0.7x) and sped up the match-heavy wins further (`game_of_clue` 4.4x->7.1x). A further pass skips the indexed-candidate path entirely for all-dynamic (rule-only) namespaces, shaving another ~5-7% off the SICP class. A later spike (P4, `references/MORK-MeTTa-Integration.md` §14.16) found the dominant residual cost was a *wasted* scan: the head-index probed only one level into the first argument, so a ground-headed atom whose arg1 is itself an expression (a `(probability ((Name Likes Act) p))` fact, a higher-order SICP rule `(= ((lambda1 ..) $val) ..)`) got no key and was dumped into the always-scanned catch-all -- `unmatched/visited ≈ 0.99` on the scan-heavy programs. Making the key **descend the first argument's leftmost spine** to the first ground symbol (sound: two unifying atoms share a leftmost symbol, else one is variable-headed and lands in the always-visited catch-all) prunes those: `functors.query` 908728->60062 candidates (0.7x->**~1.1x**, now beats GroundingSpace), `combinator/tree` 70731->19503 (3.6x), the SICP class ~halves its wasted scan, and `game_of_clue` holds 7.1x. The remaining ~0.8x on the deepest numeric recursion (`SICP_2_1`) is the genuine **parity floor**: that dispatch issues millions of `match_atoms` that GroundingSpace's hashmap does too, so `MorkSpace` ties but cannot beat it on tiny KBs (native byte-unification of variable rules is blocked -- query groundeds live in a throwaway registry). Accelerating *past* parity there is the closed Engine A coverage problem (`case`/`let*`), not an Engine B one.
-- **Coverage ceiling.** The native subset is deliberately narrow (deterministic + grounded-arithmetic recursion, plus a strictly-guarded slice of nondeterminism). Most real MeTTa is relational, nondeterministic, and mutable-KB -- exactly what currently deopts.
-
-Three programs (`asc_rules`, `include_test`, `traverser.creation`) have documented divergences in the tiered harness's per-bang evaluation model for stateful / multi-file `import!` programs; `GroundingSpace` and `MorkSpace` agree on all of them (the space engine is correct), and they are tracked in `corpus/realworld_expected_fail.txt`. The benchmark flags them as `DIVERGED (expected)` rather than reporting a speedup.
-
-### Reproduce
-
-```
+```bash
 cargo run --release -p metta-rs-harness --features reducer --bin speedup -- --corpus all --emit-md speedup.md
 ```
 
+See [`references/MORK-MeTTa-Integration.md`](references/MORK-MeTTa-Integration.md) for the engines, the measured deferrals, and the full design.
+
+## Large atomspaces (MORK at scale)
+
+MORK's `PathMap` trie is built for large atomspaces (MORK's own repo demonstrates ~1B atoms). The `bench_runner` validates this for metta-rs **MORK-only at scale** — the Hyperon reference `GroundingSpace` is excluded above `--reference-max-size` (it OOMs well before this band; this is MORK/PathMap scaling validation, not a reference comparison):
+
+```bash
+cargo run --release -p metta-rs-harness --features count-alloc --bin bench_runner -- \
+  --sizes 1000000,10000000 --max-size 10000000 --reference-max-size 1000000
+```
+
+At **1,000,000 atoms** (a single representative run, machine-dependent): `MorkSpace` holds them at ~92 bytes/atom; **exact / anchored queries stay flat at ~0–1 µs** (indexed lookup does not degrade with size); and a binary `.paths` snapshot is ~6.3 MB and round-trips (save ~1.1 s, load ~0.18 s, post-load query ~26 µs). The `count-alloc` feature installs the byte-counting allocator for the memory matrix (it is off by default so a `reducer`-enabled workspace build has a single global allocator).
+
 ## Correctness
 
-Behavioral parity with Hyperon is the hard gate. The oracle is `Metta::run` itself: when a bang deopts, it is evaluated through the same interpreter entry point the reference backends use (not `evaluate_atom`, which can stop before re-reducing a grounded op's output), so the fallback is correct by construction. The non-reference tiers are sound by *declining* anything they cannot fully reduce -- the native evaluator deopts on every unmodeled corelib head and on the `Empty` no-result sentinel, a panic in any tier is caught and turned into a deopt, and a compiled result that still contains a reducible head is rejected.
-
-Differential suites compare this implementation against the reference on a built-in corpus, randomized generated programs (with multiplicity), and the **entire** vendored real-world corpus (`realworld_all_matches_reference` -- every program differentially gated, RG vs RM and RG vs TM-C, which closed the coverage hole that had previously hidden divergences). An acceptance gate (`profile --check`) guards against allocation and scaling regressions. See `references/MORK-MeTTa-Integration.md` for the full design and roadmap.
+Behavioral parity with Hyperon is the hard gate. When a bang deopts, it is evaluated through the same `Metta::run` interpreter entry point the reference uses, so the fallback is correct by construction. The non-reference tiers are sound by *declining* anything they cannot fully reduce: the native evaluator deopts on every unmodeled corelib head and on the `Empty` sentinel, a panic in any tier is caught and turned into a deopt, and a result that still contains a reducible head is rejected. Differential suites compare this implementation against the reference on a built-in corpus, randomized generated programs, and the **entire** vendored real-world corpus (`realworld_all_matches_reference`).
 
 ## Layout
 
-- `crates/metta-rs` — the evaluator, `MorkSpace`, codec, native matcher/join, tiered reducer.
-- `crates/metta-rs-harness` — differential + benchmark harness (`differential`, `profile`, `speedup`, `corpus_gate` bins).
-- `corpus/` — differential corpora, including the vendored real-world programs.
+```
+crates/
+  metta-rs         — core: MorkSpace/MorkStore (PathMap trie + codec + native
+                     matcher/join), the engines (eval = Engine A native evaluator,
+                     derive = Engine C relational, resolve = Engine BC backward),
+                     and atomspace persistence.
+  metta-rs-runner  — the consumable accelerated evaluator: the TieredReducer +
+                     accelerated grounded ops + the MettaRunner facade
+                     (run_source/run_file, save_space/load_space). Deps Hyperon.
+  metta-cli        — the `metta` binary: run a file, REPL, --save/--load.
+  metta-rs-harness — differential + benchmark harness (speedup, profile,
+                     differential, corpus_gate, bench_runner bins).
+corpus/            — differential corpora, including the vendored real-world programs.
+references/        — the design document and algorithm extractions.
+examples/          — sample .metta programs.
+```
+
+## Full real-world corpus results
+
+Per-program RG (Hyperon reference, `GroundingSpace`) vs TM-C (this implementation, tiered reducer on `MorkSpace`) over the **entire** vendored real-world corpus (`corpus/realworld/`), parity-gated (a speedup is only reported when the results agree). Median of 3 runs; absolute milliseconds are machine-dependent — the ratios are the point.
+
+**71 programs: 13 answered entirely natively** (geomean **2.87x** on those); the rest deopt to the reference for correctness — and "deopt" is not "slow": match-heavy programs still win via `MorkSpace`'s native matcher (`game_of_clue` 6.7x) and proof-search via the backward-chaining / tabling engines (`prob_chaining` 46x, `dtl.synthesize` 9.6x, `subtyping` 4.0x). The slowest deep-numeric deopts sit at the documented ~0.8x match-dispatch parity floor. **2** programs have documented divergences (stateful / multi-file `import!`, tracked in `corpus/realworld_expected_fail.txt`), flagged `DIVERGED (expected)`; **0** unexpected divergences.
+
+Reproduce:
+
+```bash
+cargo run --release -p metta-rs-harness --features reducer --bin speedup -- --corpus all --emit-md speedup.md
+```
+
+| program | RG (ms) | TM-C (ms) | speedup | native |
+| --- | ---: | ---: | ---: | :---: |
+| `SICP_book.chapter_1_1` | 133.2 | 143.2 | 0.9x | no (deopt) |
+| `SICP_book.chapter_1_3` | 2510.8 | 2959.8 | 0.8x | no (deopt) |
+| `SICP_book.chapter_1_3_2` | 1276.0 | 1275.7 | 1.0x | no (deopt) |
+| `SICP_book.chapter_2_1` | 1902.7 | 2245.2 | 0.8x | no (deopt) |
+| `aunt-kg.baseline_formulation` | 31.7 | 21.3 | 1.5x | no (deopt) |
+| `chaining.backward_via_forward` | 523.7 | 320.8 | 1.6x | no (deopt) |
+| `chaining.dtl.curried` | 83.6 | 15.9 | 5.3x | no (deopt) |
+| `chaining.dtl.forward` | 33.7 | 33.3 | 1.0x | no (deopt) |
+| `chaining.dtl.synthesize` | 136.9 | 14.3 | 9.6x | no (deopt) |
+| `chaining.inference_control` | 2341.8 | 955.4 | 2.5x | no (deopt) |
+| `chaining.iterative` | 138.7 | 137.6 | 1.0x | no (deopt) |
+| `chaining.lambda_abstraction` | 56.6 | 56.6 | 1.0x | no (deopt) |
+| `chaining.metamath.pc_backward` | 46.6 | 7.0 | 6.7x | yes |
+| `chaining.metamath.pc_density` | 119.1 | 7.6 | 15.6x | yes |
+| `chaining.metamath.pc_forward` | 660.4 | 655.3 | 1.0x | no (deopt) |
+| `chaining.modal_logic` | 100.6 | 94.9 | 1.1x | no (deopt) |
+| `chaining.prob_chaining` | 520.9 | 11.3 | 46.2x | yes |
+| `chaining.proof_tree` | 92.4 | 18.4 | 5.0x | no (deopt) |
+| `chaining.subtyping` | 2400.4 | 604.7 | 4.0x | no (deopt) |
+| `chaining.synthesis` | 186.1 | 124.9 | 1.5x | no (deopt) |
+| `chaining.synthesis_superpose` | 7.6 | 7.9 | 1.0x | no (deopt) |
+| `collatz.classical` | 38.2 | 7.0 | 5.4x | yes |
+| `collatz.peano` | 82.0 | 7.1 | 11.6x | yes |
+| `combinator-calculi.tree` | 199.7 | 213.1 | 0.9x | no (deopt) |
+| `deontic_logic.examples` | 13.6 | 14.3 | 1.0x | no (deopt) |
+| `deontic_logic.functional_examples.cd_dts_example_4` | 8.1 | 7.0 | 1.1x | yes |
+| `deontic_logic.functional_examples.sea_fence_1` | 9.3 | 9.9 | 0.9x | no (deopt) |
+| `deontic_logic.functional_examples.sea_fence_2` | 8.8 | 7.7 | 1.1x | yes |
+| `deontic_logic.infer` | 28.1 | 26.0 | 1.1x | no (deopt) |
+| `deontic_logic.maker_atlas_examples.ctDTS` | 8.3 | 7.9 | 1.1x | no (deopt) |
+| `deontic_logic.maker_atlas_examples.endgame_mip_amendment` | 8.0 | 6.0 | 1.3x | yes |
+| `deontic_logic.maker_atlas_examples.governance_scope` | 8.3 | 8.0 | 1.0x | no (deopt) |
+| `deontic_logic.maker_atlas_examples.sky_primitives.asc_rules.asc_rules` | 7.4 | 8.2 | - | DIVERGED (expected) |
+| `deontic_logic.maker_atlas_examples.sky_primitives.spark_artifact.include_test` | 12.4 | 12.5 | 1.0x | no (deopt) |
+| `deontic_logic.maker_atlas_examples.sky_primitives.spark_artifact.spark_artifact_edits` | 12.3 | 10.4 | 1.2x | no (deopt) |
+| `deontic_logic.maker_atlas_examples.sky_primitives.spark_artifact.token_emissions` | 7.9 | 5.9 | 1.3x | yes |
+| `deontic_logic.maker_atlas_examples.stability_advisory` | 7.9 | 6.9 | 1.1x | yes |
+| `deontic_logic.maker_atlas_examples.support_advisory_council_membership_management` | 8.0 | 7.5 | 1.1x | yes |
+| `deontic_logic.sparql2metta.bind` | 9.3 | 9.1 | 1.0x | no (deopt) |
+| `deontic_logic.sparql2metta.construct` | 6.6 | 7.3 | 0.9x | no (deopt) |
+| `deontic_logic.sparql2metta.filter` | 8.1 | 8.9 | 0.9x | no (deopt) |
+| `deontic_logic.sparql2metta.transitive_closure_clr` | 91.6 | 20.5 | 4.5x | no (deopt) |
+| `deontic_logic.sparql2metta.transitive_closure_clr2` | 575.2 | 540.1 | 1.1x | no (deopt) |
+| `deontic_logic.sparql2metta.union` | 8.1 | 8.7 | 0.9x | no (deopt) |
+| `deontic_logic.sparql2metta.very_simple_inference_engine` | 6.8 | 6.6 | 1.0x | yes |
+| `fizzbuzz.classical` | 190.2 | 177.4 | 1.1x | no (deopt) |
+| `fizzbuzz.constructive` | 2046.3 | 2110.6 | 1.0x | no (deopt) |
+| `fizzbuzz.simple` | 142.9 | 160.9 | 0.9x | no (deopt) |
+| `functors.query` | 143.1 | 146.3 | 1.0x | no (deopt) |
+| `game_of_clue.game_of_clue` | 380.7 | 57.2 | 6.7x | no (deopt) |
+| `logic.puzzle` | 151.2 | 156.0 | 1.0x | no (deopt) |
+| `metta_amr.metta_to_amr.amr-connect` | 7.5 | 7.4 | 1.0x | no (deopt) |
+| `metta_amr.metta_to_amr.dep-types` | 7.0 | 6.7 | 1.1x | no (deopt) |
+| `metta_amr.metta_to_amr.instances` | 7.7 | 7.9 | 1.0x | no (deopt) |
+| `metta_amr.metta_to_amr.user` | 8.1 | 9.9 | 0.8x | no (deopt) |
+| `nal.nal_closure` | 432.7 | 47.2 | 9.2x | no (deopt) |
+| `nal.nal_closure_tv` | 85.2 | 24.0 | 3.5x | no (deopt) |
+| `nal.nal_inference` | 133.1 | 134.5 | 1.0x | no (deopt) |
+| `nal.nal_revision` | 41.3 | 51.7 | 0.8x | no (deopt) |
+| `nal.nal_temporal` | 52.7 | 52.9 | 1.0x | no (deopt) |
+| `perfect-numbers.basic` | 2369.4 | 2224.5 | 1.1x | no (deopt) |
+| `pln.pln_closure_tv` | 156.4 | 40.6 | 3.8x | no (deopt) |
+| `pln.pln_inference` | 204.2 | 206.8 | 1.0x | no (deopt) |
+| `recursion-schemes.src.examples.benchmark` | 7.1 | 7.2 | 1.0x | no (deopt) |
+| `recursion-schemes.src.examples.expression` | 9.1 | 7.8 | 1.2x | no (deopt) |
+| `recursion-schemes.src.schemes` | 6.4 | 6.4 | 1.0x | no (deopt) |
+| `red-black-lambda.lambda-theory` | 6.4 | 6.2 | 1.0x | yes |
+| `relational.demand_reach` | 31.6 | 6.6 | 4.8x | no (deopt) |
+| `stack-based.interpreter` | 7.8 | 7.9 | 1.0x | no (deopt) |
+| `stack-based.rewrites` | 14.0 | 18.4 | 0.8x | no (deopt) |
+| `traverser.creation` | 17.0 | 10.8 | - | DIVERGED (expected) |

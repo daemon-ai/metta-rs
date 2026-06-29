@@ -17,6 +17,10 @@ pub enum MorkError {
     Codec(String),
     /// A bounded query exceeded its configured budget.
     BudgetExceeded,
+    /// On-disk persistence (save/load) failed: an I/O error, or a store shape the
+    /// chosen format cannot faithfully round-trip (e.g. grounded atoms in the
+    /// binary `.paths` path, whose values live only in the in-memory registry).
+    Persistence(String),
 }
 
 impl MorkError {
@@ -29,6 +33,10 @@ impl MorkError {
     pub fn codec(reason: impl Into<String>) -> Self {
         Self::Codec(reason.into())
     }
+
+    pub fn persistence(reason: impl Into<String>) -> Self {
+        Self::Persistence(reason.into())
+    }
 }
 
 impl fmt::Display for MorkError {
@@ -38,6 +46,7 @@ impl fmt::Display for MorkError {
             Self::UnsupportedEncoding { reason } => write!(f, "unsupported encoding: {reason}"),
             Self::Codec(reason) => write!(f, "codec error: {reason}"),
             Self::BudgetExceeded => write!(f, "query budget exceeded"),
+            Self::Persistence(reason) => write!(f, "persistence error: {reason}"),
         }
     }
 }

@@ -16,7 +16,7 @@ use pathmap::zipper::{ZipperIteration, ZipperMoving};
 use pathmap::PathMap;
 
 use crate::codec::{self, MAX_TAG_VALUE};
-use crate::error::Result;
+use crate::error::{MorkError, Result};
 use crate::grounded::GroundedRegistry;
 use crate::namespace::{self, CLASS_DYNAMIC, CLASS_INDEXED};
 
@@ -440,6 +440,62 @@ impl MorkStore {
         if let Some(count) = self.counts.get_mut(&namespace) {
             *count = count.saturating_sub(1);
         }
+    }
+
+    /// Whether the store holds any grounded atom (number/string/`State`/...). The
+    /// binary `.paths` snapshot ([`Self::save_paths`]) only round-trips when this
+    /// is `false`, because the trie stores a grounded atom's registry *id*, not
+    /// its value.
+    pub fn has_grounded(&self) -> bool {
+        !self.grounded.is_empty()
+    }
+
+    /// Serialize the entire backing trie (all namespaces) to PathMap `.paths`
+    /// binary data -- a fast, faithful snapshot for **grounded-free** stores.
+    ///
+    /// Errors ([`MorkError::Persistence`]) if the store holds any grounded atom:
+    /// the trie stores only a grounded atom's registry *id* while its value lives
+    /// in the in-memory [`GroundedRegistry`], so the bytes alone do not round-trip.
+    /// Use the s-expr space dump (see the `metta-rs-runner` crate) for stores that
+    /// contain grounded atoms.
+    pub fn save_paths<W: std::io::Write>(&self, target: &mut W) -> Result<()> {
+        if self.has_grounded() {
+            return Err(MorkError::persistence(
+                "store has grounded atoms (numbers/strings/state); the binary .paths \
+                 format stores only their registry ids -- use the s-expr space dump",
+            ));
+        }
+        pathmap::paths_serialization::serialize_paths(self.trie.read_zipper(), target)
+            .map_err(|e| MorkError::persistence(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Graft a PathMap `.paths` snapshot (from [`Self::save_paths`]) into this
+    /// store's trie, then advance `next_occurrence` past the maximum restored
+    /// occurrence so a later [`Self::add`] cannot collide with a restored path.
+    /// Intended for a fresh (empty) store; grafting into a non-empty trie unions
+    /// the path sets.
+    pub fn load_paths<R: std::io::Read>(&mut self, source: R) -> Result<()> {
+        pathmap::paths_serialization::deserialize_paths(self.trie.write_zipper(), source, ())
+            .map_err(|e| MorkError::persistence(e.to_string()))?;
+        let mut max_occ: u64 = 0;
+        let mut seen = false;
+        let mut zipper = self.trie.read_zipper();
+        while zipper.to_next_val() {
+            let path = zipper.path();
+            if path.len() >= namespace::ID_WIDTH {
+                let occ = u64::from_be_bytes(
+                    path[path.len() - namespace::ID_WIDTH..].try_into().unwrap(),
+                );
+                max_occ = max_occ.max(occ);
+                seen = true;
+            }
+        }
+        drop(zipper);
+        self.next_occurrence = if seen { max_occ.wrapping_add(1) } else { 0 };
+        self.epoch = self.epoch.wrapping_add(1);
+        self.dynamic_cache.borrow_mut().clear();
+        Ok(())
     }
 
     /// Decode every atom stored in `namespace` (both classes) with occurrence id.

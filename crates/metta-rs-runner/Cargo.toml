@@ -1,0 +1,22 @@
+[package]
+name = "metta-rs-runner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# Enables the accelerated tiered path (Engine A native evaluator + Engine C
+# relational routers + Engine BC/tabling grounded ops). Off by default so the
+# base build stays light; the CLI turns it on. Without it the runner deopts
+# every bang to the reference interpreter (still correct).
+reducer = ["metta-rs/reducer"]
+
+[dependencies]
+metta-rs.workspace = true
+hyperon = { workspace = true }
+hyperon-atom = { workspace = true }
+hyperon-space = { workspace = true }
+log = { workspace = true }
