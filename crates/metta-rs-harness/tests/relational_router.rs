@@ -12,7 +12,7 @@
 
 #![cfg(feature = "reducer")]
 
-use metta_rs_harness::{compare, realworld, run, Backend, Scenario, SourceScenario};
+use metta_rs_harness::{compare, realworld, run, taxonomy, Backend, Scenario, SourceScenario};
 
 fn scenario(suffix: &str) -> Option<SourceScenario> {
     realworld::all().into_iter().find(|s| s.id().ends_with(suffix))
@@ -43,6 +43,26 @@ fn clean_rule_engine_program_uses_engine_c_and_matches() {
         derives > 0,
         "clr has clean `not_exist HEAD == add-atom HEAD` rules; the relational \
          engine must fire (relational_derives>0), got {derives}"
+    );
+}
+
+/// Name-agnosticism (the point of retiring the literal `rule-engine` key): a
+/// forward-chaining program whose fixpoint driver is named `saturate` (not
+/// `rule-engine`), structurally identical otherwise, must still route through
+/// Engine C. It is the only program in the suite exercising a non-`rule-engine`
+/// driver, so it is the proof the recognizer is structural, not name-keyed.
+#[test]
+fn renamed_fixpoint_driver_routes_via_engine_c() {
+    let mut scn = taxonomy::forward_chain(6);
+    // Rename ONLY the driver (def head, self-call, and bang); the rule helpers
+    // (`rule-applicator`, `rule1`, ...) do not contain the substring `rule-engine`.
+    scn.source = scn.source.replace("rule-engine", "saturate");
+    scn.id = "taxonomy.forward_chain.renamed_driver".to_string();
+    let derives = assert_matches_reference(&scn);
+    assert!(
+        derives > 0,
+        "a structurally-identical driver named `saturate` must route \
+         (relational_derives>0), proving recognition is name-agnostic, got {derives}"
     );
 }
 

@@ -623,7 +623,14 @@ impl<'a> TieredReducer<'a> {
     fn try_relational_materialize(&self, expr: &Atom) -> RelMaterialize {
         let Atom::Expression(e) = expr else { return RelMaterialize::No };
         let cs = e.children();
-        if cs.len() != 2 || op_display(&cs[0]).as_deref() != Some("rule-engine") {
+        if cs.len() != 2 {
+            return RelMaterialize::No;
+        }
+        // Structural (name-agnostic) trigger: the bang head must be defined as a
+        // self-recursive forward-chaining *fixpoint driver* (whatever its name),
+        // not the literal `rule-engine`. See [`Self::parse_fixpoint_driver`].
+        let Some(driver) = op_display(&cs[0]) else { return RelMaterialize::No };
+        if !self.parse_fixpoint_driver(&driver) {
             return RelMaterialize::No;
         }
         let Atom::Expression(rule_tuple) = &cs[1] else { return RelMaterialize::No };
@@ -1447,6 +1454,60 @@ impl<'a> TieredReducer<'a> {
             None
         }
         self.equations.iter().find_map(|(_, rhs)| walk(rhs))
+    }
+
+    /// Whether the bang head `name` denotes a forward-chaining *fixpoint driver*
+    /// -- the structural, name-agnostic replacement for the retired literal
+    /// `rule-engine` head check.
+    ///
+    /// - If `name` is defined *inline* (in the program's own equations), it is
+    ///   admitted only when some definition is the saturation-loop shape
+    ///   `(= (name $p) (if CHECK Empty (name $p)))` (a self-recursive `if`/`Empty`
+    ///   driver, the else-branch re-calling `name` on the same param). This is
+    ///   **precise**: an inline 1-arity head of any other shape (e.g. a
+    ///   non-saturating `(= (apply-once $rs) ..)`) is rejected. `CHECK` is left
+    ///   unconstrained -- pinning it to `applic-checker`/`rule-applicator` would
+    ///   merely move the name-key.
+    /// - If `name` has *no* inline definition, it is an `import!`-ed driver
+    ///   (e.g. `clr`/`clr2`'s `very_simple_inference_engine`), which lives in a
+    ///   module dependency and is **not** enumerable from the TOP space. It is
+    ///   admitted; the per-rule [`parse_forward_rule`]/[`parse_valued_rule`]
+    ///   validation the caller still applies (and the RG-vs-TM-C differential
+    ///   gate) is the structural signal and soundness backstop.
+    #[cfg(feature = "reducer")]
+    fn parse_fixpoint_driver(&self, name: &str) -> bool {
+        let mut has_inline = false;
+        for (lhs, rhs) in &self.equations {
+            // lhs = (name $p): a 1-arity head whose param is a single variable.
+            let Atom::Expression(le) = lhs else { continue };
+            let lc = le.children();
+            if lc.len() != 2 || op_display(&lc[0]).as_deref() != Some(name) {
+                continue;
+            }
+            has_inline = true;
+            let Atom::Variable(param) = &lc[1] else { continue };
+            let param = param.name();
+            // rhs = (if CHECK Empty (name $p)) -- the saturation loop.
+            let Atom::Expression(re) = rhs else { continue };
+            let rc = re.children();
+            if rc.len() != 4
+                || op_display(&rc[0]).as_deref() != Some("if")
+                || op_display(&rc[2]).as_deref() != Some("Empty")
+            {
+                continue;
+            }
+            let Atom::Expression(els) = &rc[3] else { continue };
+            let ec = els.children();
+            if ec.len() == 2
+                && op_display(&ec[0]).as_deref() == Some(name)
+                && matches!(&ec[1], Atom::Variable(v) if v.name() == param)
+            {
+                return true;
+            }
+        }
+        // Inline def(s) present but none matched -> reject (precise). No inline
+        // def -> imported driver -> admit (see doc).
+        !has_inline
     }
 
     /// The RHS of the program's `(= (name) rhs)` rule, if any (a 0-arity head, as

@@ -1162,6 +1162,54 @@ mod tests {
     }
 
     #[test]
+    fn forward_chain_declines_schematic_proof_facts() {
+        // Boundary: routing `chaining.metamath.pc_forward` through the relational
+        // engine is a NO-GO, pinned here.
+        //
+        // pc_forward's seed `belief`/`rule` atoms are *schematic* -- they carry
+        // free type variables (axiom/rule schemas), e.g.
+        //   (rule   (: ax-mp (-> (Imp $a $b) $a $b)))
+        //   (belief (: ax-1  (Imp $a (Imp $b $a))))
+        // and `fwave` joins two beliefs through the rule by *unifying* their
+        // schematic types, producing further schematic beliefs. `forward_chain`
+        // is GROUND-only by construction (a fact with variables -> `None`, the
+        // `if !vars.is_empty()` guard), and MORK's `PathMap` closure stores ground
+        // byte-paths. So pc_forward cannot be ingested by the relational engine --
+        // it is the metamath schematic-proof-closure regime, not ground relational
+        // closure. This test pins that fact: even the "compatible-looking" RelRule
+        // is rejected because the seed facts are not ground.
+        let imp = |a: Atom, b: Atom| e(vec![sym("Imp"), a, b]);
+        let belief = |name: &str, ty: Atom| e(vec![sym("belief"), e(vec![sym(":"), sym(name), ty])]);
+        let facts = vec![
+            // (rule (: ax-mp (-> (Imp $a $b) $a $b)))
+            e(vec![
+                sym("rule"),
+                e(vec![sym(":"), sym("ax-mp"),
+                    e(vec![sym("->"), imp(v("a"), v("b")), v("a"), v("b")])]),
+            ]),
+            belief("ax-1", imp(v("a"), imp(v("b"), v("a")))),
+        ];
+        // The "binary join of two beliefs through a rule" RelRule the plan posited.
+        let rules = vec![RelRule {
+            body: vec![
+                e(vec![sym("belief"), e(vec![sym(":"), v("x1"), v("a1")])]),
+                e(vec![sym("belief"), e(vec![sym(":"), v("x2"), v("a2")])]),
+                e(vec![sym("rule"), e(vec![sym(":"), v("f"),
+                    e(vec![sym("->"), v("a1"), v("a2"), v("b")])])]),
+            ],
+            head: e(vec![sym("belief"), e(vec![sym(":"),
+                e(vec![v("f"), v("x1"), v("x2")]), v("b")])]),
+        }];
+        // Ground-only engine: schematic seed facts -> deopt (None), never a wrong
+        // (under-unified) closure.
+        assert!(
+            forward_chain(&facts, &rules, &Budget::unbounded()).is_none(),
+            "forward_chain must decline schematic (variable-bearing) facts -- pc_forward \
+             is schematic-proof closure, outside the ground relational fragment"
+        );
+    }
+
+    #[test]
     fn forward_chain_transitive_closure_complete() {
         // Semi-naive must reach every transitive layer: closure of a chain
         // n0->n1->...->nk is all (R ni nj) with i<j. A missed delta round would
